@@ -63,7 +63,7 @@ Decided Nov 9: the hub stands alone, on its own domain with its own address, so 
 
 Phase one, from the Nov 9 call: customers see everything, can ask for anything, and edit nothing. The page replaces the weekly spreadsheet at one link that is always current.
 
-- **Sign-in is a link from email.** The page is one table of every open shipment grouped by order (quantity, destination, status, need-by, estimated delivery), with "What we need from you" above it and a spreadsheet download.
+- **Sign-in is a link from email.** The page has two tabs. Needed is everything we are waiting on from them, including the weekly date confirmation. Orders is one table of every open shipment grouped by order (quantity, destination, status, need-by, estimated delivery), with completed orders below it. The link opens on Needed while anything is owed and on Orders otherwise, and a spreadsheet download sits above both.
 - **One way to ask.** Each order has a "Question or change request" box: free text, with an optional shipment and date. Items under "What we need from you" are answered through the same form. Sending shows one line: received, under review, may be approved, adjusted or declined.
 - **Nothing changes until a person decides.** A requested date sits beside the confirmed one as "Requested … under review". No date is blocked and nothing is checked against lead times in front of the customer; the impact (already placed, warehouse stock at a different price plus freight) is written for the team on the change request.
 - **"These dates are still good."** The one column that made the old spreadsheet work. The customer confirms their need-by dates on the page, and who confirmed and when shows on the customer record.
