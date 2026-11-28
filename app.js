@@ -27,6 +27,12 @@ const sqft = n => n.toLocaleString('en-US') + ' sq ft';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const rel = dt => { const n = diffDays(dt, TODAY); if (n === 0) return 'today'; if (n === 1) return 'tomorrow'; if (n === -1) return 'yesterday'; return n > 0 ? `in ${n} days` : `${-n} days ago`; };
 
+/* The hub stands alone on its own domain and address; nothing connects to the Wanke mail server (Nov 9).
+   The name is a working name and the domain is not bought yet. `legacy` is the existing shared address, which forwards in. */
+const HUB = { name:'Surface Edge Hub', domain:'surface-edge-hub.com', address:'orders@surface-edge-hub.com', legacy:'orders@surface-edge.com' };
+const sendAs = k => `orders+${k}@${HUB.domain}`;
+const pageUrl = custId => `${HUB.domain}/${custId}`;
+
 /* ---------- editable constraints ----------
    Ocean transit by port: median days from departure to US port in Surface Edge's order history, 2022 to 2026.
    Everything else is still Ryan's napkin numbers (placeholders). */
@@ -112,6 +118,15 @@ const pos = [
   { id:'PO-4515', customer:'tcc', job:'Sugarloaf Student Housing', site:'Lawrenceville, GA', sqft:150000, product:'SE Summit Hickory 9" SPC, 22 mil', received:'2026-10-26', source:'PDF (TCC PO 2026-0502)', rep:'Isaac',
     gate:[['package','New account package','Customer','done'],['credit','Credit approved','Credit','done'],['deposit','Deposit','Ops','na'],['prelim','Preliminary notice filed','Ops','pending'],['tax','Tax status confirmed','Ops','done']],
     activity:[['2026-10-26','PO received 6:52 am, forwarded by Isaac rather than sent by the customer.'],['2026-10-26','Parsed: 3 shipments. Need-by Mar 1 for the first only. Ship-to address missing.'],['2026-10-26','Auto-reply sent to Luis Ortega: need ship-to address and need-by for shipments 2–3.']] },
+  /* One email to Marlene with four TCC purchase orders attached (Alan's example, Nov 9). She forwards it in; the hub reads the four
+     PDFs, opens four orders in the queue and sends one acknowledgement listing what each still needs. */
+  ...[['PO-4516', 'Alder Park Apartments', 'Marietta, GA', 100000, '2026-0511', 'Two containers, both dated, ship-to and superintendent on the PO.'],
+      ['PO-4517', 'Decatur Station Lofts', 'Decatur, GA', 50000, '2026-0512', 'One container. No need-by date and no delivery contact.'],
+      ['PO-4518', 'Emory Point Student Housing', 'Atlanta, GA', 100000, '2026-0513', 'Two containers. Need-by for the first only; no delivery contact.'],
+      ['PO-4519', 'Kennesaw Commons', 'Kennesaw, GA', 54000, '2026-0514', 'One container and a balance pallet, both dated. Ship-to address missing.']].map(([id, job, site, sq, custPO, parsed]) => (
+    { id, customer:'tcc', job, site, sqft:sq, product:'SE Summit Hickory 9" SPC, 22 mil', received:'2026-10-26', source:`PDF (TCC PO ${custPO})`, rep:'Isaac',
+      gate:[['package','New account package','Customer','done'],['credit','Credit approved','Credit','done'],['deposit','Deposit','Ops','na'],['prelim','Preliminary notice filed','Ops','pending'],['tax','Tax status confirmed','Ops','done']],
+      activity:[['2026-10-26','PO received 8:12 am: one of four TCC purchase orders Luis Ortega sent to Marlene in one email. Marlene forwarded it in.'],['2026-10-26',`Parsed: ${parsed}`],['2026-10-26','Auto-reply sent to Luis Ortega: one acknowledgement for the four orders, listing what each still needs.']] })),
   { id:'PO-4441', customer:'ilg', job:'Bayou Crossing Apartments', site:'Houston, TX', sqft:100000, product:'SE Harbor Oak 7" SPC, 20 mil', received:'2026-03-02', source:'PDF (ILG PO #87740)', rep:'Meredith',
     gate:[['package','New account package','Customer','done'],['credit','Credit approved','Credit','done'],['deposit','Deposit','Ops','na'],['prelim','Preliminary notice filed','Ops','done'],['tax','Tax status confirmed','Ops','done']],
     activity:[['2026-03-02','PO received by email from Dana Whitfield (ILG). Parsed: 2 shipments, need-by Jun 15 and Jul 15.'],['2026-03-06','Both containers placed with Daizhin.'],['2026-06-12','Container 1 delivered to job site. Invoice #29880 sent.'],['2026-07-14','Container 2 delivered to job site. Invoice #30102 sent. Order complete.']] },
@@ -121,7 +136,7 @@ const pos = [
 ];
 const po = id => pos.find(p => p.id === id);
 /* Two more items every order needs before it goes to the factory, from the approved scope: the customer's signed acknowledgement and a delivery contact. [acknowledgement, delivery contact] */
-const GATE_ADDED = { 'PO-4441':['done','done'], 'PO-4460':['done','done'], 'PO-4471':['done','done'], 'PO-4495':['done','done'], 'PO-4488':['done','done'], 'PO-4490':['done','done'], 'PO-4502':['done','pending'], 'PO-4503':['done','pending'], 'PO-4510':['pending','pending'], 'PO-4515':['pending','pending'] };
+const GATE_ADDED = { 'PO-4516':['pending','done'], 'PO-4441':['done','done'],'PO-4460':['done','done'], 'PO-4471':['done','done'], 'PO-4495':['done','done'], 'PO-4488':['done','done'], 'PO-4490':['done','done'], 'PO-4502':['done','pending'], 'PO-4503':['done','pending'], 'PO-4510':['pending','pending'], 'PO-4515':['pending','pending'] };
 pos.forEach(p => { const [ack, dc] = GATE_ADDED[p.id] || ['pending', 'pending']; p.gate.push(['ack', 'Signed acknowledgement', 'Customer', ack], ['delivery', 'Delivery contact', 'Customer', dc]); });
 /* Purchasing can enter an order in Navigator only once its SKUs exist there (Oct 28), and the cover-page checklist says to send new SKU details
    to purchasing first. An order with a new product or color carries this item until purchasing sets the SKU up. */
@@ -154,6 +169,13 @@ const shipments = [
   { id:'S21', po:'PO-4441', name:'Container 1', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Houston', dest:'Job site, Houston TX', needBy:'2026-06-15', placedAt:'2026-03-06', stage:5, actual:{1:'2026-04-20',2:'2026-04-30',3:'2026-06-01',4:'2026-06-06',5:'2026-06-12'}, invoiced:true },
   { id:'S22', po:'PO-4441', name:'Container 2', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Houston', dest:'Job site, Houston TX', needBy:'2026-07-15', placedAt:'2026-03-06', stage:5, actual:{1:'2026-05-21',2:'2026-05-31',3:'2026-07-03',4:'2026-07-09',5:'2026-07-14'}, invoiced:true },
   { id:'S23', po:'PO-4460', name:'Pallet 1', type:'ltl', sqft:9000, origin:'Wanke Portland', port:null, dest:'Job site, Spokane WA', needBy:'2026-06-22', placedAt:'2026-06-15', stage:3, actual:{1:'2026-06-16',2:'2026-06-17',3:'2026-06-19'}, invoiced:true },
+  { id:'S24', po:'PO-4516', name:'Container 1', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Job site, Marietta GA', needBy:'2027-03-15', placedAt:null, stage:-1, actual:{} },
+  { id:'S25', po:'PO-4516', name:'Container 2', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Job site, Marietta GA', needBy:'2027-04-26', placedAt:null, stage:-1, actual:{} },
+  { id:'S26', po:'PO-4517', name:'Container 1', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Job site, Decatur GA', needBy:null, placedAt:null, stage:-1, actual:{} },
+  { id:'S27', po:'PO-4518', name:'Container 1', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Job site, Atlanta GA', needBy:'2027-04-05', placedAt:null, stage:-1, actual:{} },
+  { id:'S28', po:'PO-4518', name:'Container 2', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Job site, Atlanta GA', needBy:null, placedAt:null, stage:-1, actual:{} },
+  { id:'S29', po:'PO-4519', name:'Container 1', type:'container', sqft:50000, origin:'Daizhin, Korea', port:'Savannah', dest:'Ship-to address missing', needBy:'2027-05-10', placedAt:null, stage:-1, actual:{} },
+  { id:'S30', po:'PO-4519', name:'Balance pallet', type:'ltl', sqft:4000, origin:'Wanke Georgia', port:null, dest:'Ship-to address missing', needBy:'2027-05-24', placedAt:null, stage:-1, actual:{} },
 ];
 /* Need-by is not always a plain date. About half of Ryan's open factory POs say ASAP, some say "2 weeks after" another PO,
    and the date on a customer's PO can differ from the one we commit to on the acknowledgement (requested vs. committed). */
@@ -182,13 +204,14 @@ const ship = id => shipments.find(s => s.id === id);
    Some customers issue one PO per truck, so the customer PO can sit on the shipment. The Navigator order number comes from the
    acknowledgement; it is a reference field, so Infor's number can replace it. Delivery details come from the cover page and the
    PO's delivery conditions. */
-const ORDER_REFS = { 'PO-4471':{ custPO:'88213', jobNo:'WC-118' }, 'PO-4495':{ custPO:'88402', jobNo:'LF-204' }, 'PO-4488':{ jobNo:'2207' }, 'PO-4490':{ custPO:'CR-1014' }, 'PO-4502':{ custPO:'F-1190' }, 'PO-4503':{ custPO:'F-1191' }, 'PO-4510':{ custPO:'00071' }, 'PO-4515':{ jobNo:'2231' } };
+const ORDER_REFS = { 'PO-4471':{ custPO:'88213', jobNo:'WC-118' }, 'PO-4495':{ custPO:'88402', jobNo:'LF-204' }, 'PO-4488':{ jobNo:'2207' }, 'PO-4490':{ custPO:'CR-1014' }, 'PO-4502':{ custPO:'F-1190' }, 'PO-4503':{ custPO:'F-1191' }, 'PO-4510':{ custPO:'00071' }, 'PO-4515':{ jobNo:'2231' }, 'PO-4516':{ custPO:'2026-0511', jobNo:'2240' }, 'PO-4517':{ custPO:'2026-0512', jobNo:'2241' }, 'PO-4518':{ custPO:'2026-0513', jobNo:'2242' }, 'PO-4519':{ custPO:'2026-0514', jobNo:'2243' } };
 const SITE_RULES = ['Schedule delivery 48 hours ahead with the superintendent', 'Call 2 hours before arrival', 'Mark material with the customer PO number'];
 const FAIRWAY_SITE = { name:'Ray Delgado, superintendent', phone:'(713) 555-0136', site:'Job site', dock:false, forklift:true, rules:SITE_RULES };
 const ILG_DALLAS = { name:'ILG Dallas receiving', phone:'(214) 555-0150', site:'Warehouse', dock:true, forklift:true, rules:['Receiving 7 am to 2 pm, Monday to Friday', 'Appointment required'] };
 const PEACHTREE_SITE = { name:'Marcus Bell, superintendent', phone:'(404) 555-0177', site:'Job site', dock:false, forklift:true, rules:['24 hours notice and a delivery appointment with the superintendent', 'Call 2 hours before arrival', 'Mark material with the customer PO number'] };
+const ALDER_SITE = { name:'Tony Reyes, superintendent', phone:'(770) 555-0162', site:'Job site', dock:false, forklift:true, rules:['24 hours notice and a delivery appointment with the superintendent', 'Mark material with the customer PO number'] };
 const SHIP_REFS = {
-  S1:  { sidemark:'Fairway Westchase - Bldg A', erpOrder:'361102', factoryPO:'874410-ZSE', delivery:FAIRWAY_SITE },
+  S1: { sidemark:'Fairway Westchase - Bldg A', erpOrder:'361102', factoryPO:'874410-ZSE', delivery:FAIRWAY_SITE },
   S2:  { sidemark:'Fairway Westchase - Bldg B', erpOrder:'361103', factoryPO:'874411-ZSE', delivery:FAIRWAY_SITE },
   S3:  { sidemark:'Fairway Westchase - Bldg C', erpOrder:'366540', factoryPO:'876002-ZSE', delivery:FAIRWAY_SITE },
   S5:  { sidemark:'Lakeshore Flats - Ph 1', erpOrder:'388015', factoryPO:'877120-ZSE', delivery:ILG_DALLAS },
@@ -198,6 +221,8 @@ const SHIP_REFS = {
   S9:  { custPO:'2026-0415-3', sidemark:'Peachtree Ph2-AMENITY', erpOrder:'389872', delivery:PEACHTREE_SITE },
   S10: { sidemark:'Cedar Ridge', erpOrder:'390455', delivery:{ name:'Dale Pruitt, superintendent', phone:'(509) 555-0144', site:'Job site', dock:false, forklift:false, rules:['Liftgate required', '24 hours notice and a delivery appointment'] }, appt:{ notice:24, carrier:'cascade-ltl', attempts:['2026-10-24', '2026-10-26'], status:'unreachable' } },
   S18: { custPO:'2026-0502', sidemark:'Sugarloaf-UNITS-Trk 1' },
+  S24: { sidemark:'Alder Park-UNITS-Trk 1', delivery:ALDER_SITE },
+  S25: { sidemark:'Alder Park-UNITS-Trk 2', delivery:ALDER_SITE },
 };
 pos.forEach(p => Object.assign(p, ORDER_REFS[p.id]));
 shipments.forEach(s => Object.assign(s, SHIP_REFS[s.id]));
@@ -257,14 +282,15 @@ function itemsCard(p) {
       <div class="item-sub mt-1">${carried.length ? 'On ' + carried.map(x => `${esc(x.s.name)} (${x.it.qty != null ? x.it.qty.toLocaleString() : x.it.sqft.toLocaleString() + ' sq ft'})`).join(', ') : 'Not on a shipment yet'}</div></li>`; }).join('')}</ul>`);
 }
 
-/* Change requests carry a context: what the change is about. Status names match the action names: Approve → Approved, Reject → Rejected, Modify → Modified. */
+/* Change requests carry a context: what the change is about. Status names match the action names: Approve → Approved, Reject → Rejected, Modify → Modified.
+   via: 'Email' or 'Message' (sent from the customer's order page). Texts and calls are put into an email first (Nov 9). */
 const CONTEXTS = ['Shipment', 'Order', 'Customer', 'Vendor', 'Contact'];
 const changes = [
   { id:'CO-2031', context:'Shipment', po:'PO-4471', ship:'S3', by:'Customer · Dana Whitfield (ILG)', via:'Email', received:'2026-10-25', type:'Push need-by', from:'Jan 15, 2027', to:'Feb 15, 2027', status:'pending',
     impact:'Container 3 is already in production (placed Sep 20). Pushing a month means ~30 days of storage at Daizhin or shipping on schedule and holding at the Houston drayage yard. Recommend: approve, hold departure, request booking for Jan 5.' },
   { id:'CO-2033', context:'Shipment', po:'PO-4488', ship:'S9', by:'Customer · Luis Ortega (TCC)', via:'Email', received:'2026-10-24', type:'Pull in', from:'Feb 24, 2027', to:'Nov 10, 2026', status:'pending',
     impact:'4,000 sq ft balance from Wanke Georgia can ship any time; stock on hand is 6,200 sq ft. Shipping early reduces what is left for balances on other jobs. Recommend: approve.' },
-  { id:'CO-2032', context:'Shipment', po:'PO-4502', ship:'S11', by:'Customer · Priya Natarajan (Fantasia)', via:'Portal', received:'2026-10-26', type:'Set need-by', from:'Unknown', to:'Sep 1, 2027', status:'pending',
+  { id:'CO-2032', context:'Shipment', po:'PO-4502', ship:'S11', by:'Customer · Priya Natarajan (Fantasia)', via:'Message', received:'2026-10-26', type:'Set need-by', from:'Unknown', to:'Sep 1, 2027', status:'pending',
     impact:'First need-by for Midtown Lofts. Place-by date would be May 24, 2027. Shipment moves from unknown to forecastable. Recommend: approve and send remaining-shipments reminder.' },
   { id:'CO-2034', context:'Vendor', target:'daizhin', by:'Vendor · Ji-ho Park (Daizhin)', via:'Email', received:'2026-10-23', type:'Lead time change', from:'45-day production', to:'52-day production through Feb 1, 2027', status:'pending',
     impact:'Holiday shutdown at the mill. Every unplaced Daizhin shipment with a place-by date before Feb 1 moves 7 days earlier. Container 2 of Peachtree Commons would need to be placed by Oct 30. Recommend: approve and set the production constraint to 52.' },
@@ -272,11 +298,11 @@ const changes = [
     impact:'Need-by dates on Lakeshore Flats were given by Renee Castillo, who has left. Marcus should confirm them. Recommend: approve and resend the Lakeshore open order status to Marcus.' },
   { id:'CO-2036', context:'Customer', target:'tcc', by:'Customer · Amber Shaw (TCC)', via:'Email', received:'2026-10-21', type:'Billing change', from:'Bill to Atlanta HQ', to:'Bill to TCC Interiors – Gwinnett LLC (tax-exempt, certificate attached)', status:'approved', note:'Melissa · Oct 22',
     impact:'Applies to Sugarloaf only. Tax status on PO-4515 set to exempt.' },
-  { id:'CO-2037', context:'Order', po:'PO-4503', by:'Sales · Alan', via:'Phone', received:'2026-10-20', type:'Add shipment', from:'2 shipments (96,000 sq ft)', to:'3 shipments (112,000 sq ft)', status:'rejected', note:'Rob · Oct 20',
+  { id:'CO-2037', context:'Order', po:'PO-4503', by:'Sales · Alan', via:'Email', received:'2026-10-20', type:'Add shipment', from:'2 shipments (96,000 sq ft)', to:'3 shipments (112,000 sq ft)', status:'rejected', note:'Rob · Oct 20',
     impact:'Customer has not confirmed the added square footage in writing. Rejected until a revised PO arrives.' },
   { id:'CO-2029', context:'Shipment', po:'PO-4495', ship:'S5', by:'Customer · Dana Whitfield (ILG)', via:'Email', received:'2026-10-18', type:'Pull in', from:'Dec 12, 2026', to:'Dec 5, 2026', status:'modified',
     impact:'Ocean transit cannot be compressed. Modified: Container 1 holds Dec 12; offered 4,800 sq ft from Wanke Georgia stock to start.', note:'Melissa · Oct 19' },
-  { id:'CO-2028', context:'Shipment', po:'PO-4490', ship:'S10', by:'Sales · Meredith', via:'Phone', received:'2026-10-15', type:'Change destination', from:'Northwind warehouse', to:'Job site, Spokane WA', status:'approved', note:'Ryan · Oct 15' },
+  { id:'CO-2028', context:'Shipment', po:'PO-4490', ship:'S10', by:'Sales · Meredith', via:'Email', received:'2026-10-15', type:'Change destination', from:'Northwind warehouse', to:'Job site, Spokane WA', status:'approved', note:'Ryan · Oct 15' },
 ];
 function coTarget(c) {
   if (c.context === 'Shipment') { const p = po(c.po); return { label: `${p.job} · ${ship(c.ship).name}`, html: `<a href="#po-${p.id.slice(3)}" class="text-decoration-none">${esc(p.job)}</a> <span class="text-body-secondary fw-normal">· ${esc(ship(c.ship).name)}</span>` }; }
@@ -285,12 +311,12 @@ function coTarget(c) {
 }
 
 const intake = [
-  { id:'IN-1', received:'2026-10-26 06:52', from:'Isaac Reyes (Surface Edge sales)', subject:'FW: TCC PO 2026-0502 – Sugarloaf Student Housing', attach:'PDF · 2 pages', match:'TCC Interiors (existing)', result:'queued', link:'PO-4515', flags:['Sent by sales rep, not customer','Ship-to address missing','Need-by for shipments 2–3 missing'], reply:'Sent to Luis Ortega (TCC) at 6:53 am' },
-  { id:'IN-2', received:'2026-10-25 22:14', from:'Tom Beckett (Meridian Student Living)', subject:'Purchase Order 00071 – Riverline Hall', attach:'PDF · 1 page', match:'No match · new customer', result:'queued', link:'PO-4510', flags:['New customer: account package, credit, prelim notice, tax'], reply:'Sent at 10:15 pm with account package link' },
-  { id:'IN-3', received:'2026-10-25 16:40', from:'Dana Whitfield (ILG)', subject:'Re: Fairway at Westchase – container 3', attach:'none (email body)', match:'ILG · PO-4471', result:'change', link:'CO-2031', flags:['Parsed as change request: Container 3 need-by Jan 15 → Feb 15'], reply:'Acknowledged; "under review" sent' },
-  { id:'IN-4', received:'2026-10-24 11:05', from:'Luis Ortega (TCC)', subject:'Peachtree balance – can it ship sooner?', attach:'none (email body)', match:'TCC · PO-4488', result:'change', link:'CO-2033', flags:['Parsed as change request: balance pallet pull-in'], reply:'Acknowledged' },
-  { id:'IN-5', received:'2026-10-23 14:31', from:'orders@apexbuildgroup.com', subject:'PO attached', attach:'XLSX · unreadable (password protected)', match:'Unknown sender', result:'review', link:null, flags:['Attachment could not be read','No customer match'], reply:'Asked sender for an unlocked PDF' },
-  { id:'IN-6', received:'2026-10-22 09:12', from:'Gail Munro (Northwind)', subject:'Cedar Ridge – ship to the job site please', attach:'none', match:'Northwind · PO-4490', result:'change', link:'CO-2028', flags:['Destination change, already approved'], reply:'Confirmed' },
+  { id:'IN-1', via:'fwd:isaac', received:'2026-10-26 06:52', from:'Isaac Reyes (Surface Edge sales)', subject:'FW: TCC PO 2026-0502 – Sugarloaf Student Housing', attach:'PDF · 2 pages', match:'TCC Interiors (existing)', result:'queued', link:'PO-4515', flags:['Sent by sales rep, not customer','Ship-to address missing','Need-by for shipments 2–3 missing'], reply:'Sent to Luis Ortega (TCC) at 6:53 am' },
+  { id:'IN-2', via:'legacy', received:'2026-10-25 22:14', from:'Tom Beckett (Meridian Student Living)', subject:'Purchase Order 00071 – Riverline Hall', attach:'PDF · 1 page', match:'No match · new customer', result:'queued', link:'PO-4510', flags:['New customer: account package, credit, prelim notice, tax'], reply:'Sent at 10:15 pm with account package link' },
+  { id:'IN-3', via:'direct', received:'2026-10-25 16:40', from:'Dana Whitfield (ILG)', subject:'Re: Fairway at Westchase – container 3', attach:'none (email body)', match:'ILG · PO-4471', result:'change', link:'CO-2031', flags:['Parsed as change request: Container 3 need-by Jan 15 → Feb 15'], reply:'Acknowledged; "under review" sent' },
+  { id:'IN-4', via:'legacy', received:'2026-10-24 11:05', from:'Luis Ortega (TCC)', subject:'Peachtree balance – can it ship sooner?', attach:'none (email body)', match:'TCC · PO-4488', result:'change', link:'CO-2033', flags:['Parsed as change request: balance pallet pull-in'], reply:'Acknowledged' },
+  { id:'IN-5', via:'legacy', received:'2026-10-23 14:31', from:'orders@apexbuildgroup.com', subject:'PO attached', attach:'XLSX · unreadable (password protected)', match:'Unknown sender', result:'review', link:null, flags:['Attachment could not be read','No customer match'], reply:'Asked sender for an unlocked PDF' },
+  { id:'IN-6', via:'direct', received:'2026-10-22 09:12', from:'Gail Munro (Northwind)', subject:'Cedar Ridge – ship to the job site please', attach:'none', match:'Northwind · PO-4490', result:'change', link:'CO-2028', flags:['Destination change, already approved'], reply:'Confirmed' },
 ];
 
 /* The acknowledgement: Surface Edge's confirmation of what will ship and when. Customer POs ask for it within 48 hours, and the customer
@@ -341,45 +367,49 @@ function ackCard(p) {
   return detailCard('Acknowledgement', 'from Navigator', `<div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">${pill(st)}<div class="d-flex gap-2 flex-wrap">${p.ack.fromPurchasing ? '' : `<button class="btn btn-sm btn-outline-secondary" onclick="act.ackFromPurchasing('${p.id}')">Mark received from purchasing</button>`}<button class="btn btn-sm btn-outline-secondary" onclick="act.ackPreview('${p.id}')">Order summary</button>${p.ack.sent && !p.ack.signed ? `<button class="btn btn-sm btn-outline-secondary" onclick="act.ackSigned('${p.id}')">Mark signed</button>` : ''}</div></div>${p.ack.fromPurchasing ? `<div class="item-sub mt-2">From purchasing <span class="mono">${fmt(p.ack.fromPurchasing)}</span> · sent <span class="mono">${fmt(p.ack.sent)}</span> · signed <span class="mono">${fmt(p.ack.signed)}</span></div>` : ''}<div class="item-sub mt-2">Purchasing enters the order in Navigator and sends its acknowledgement to customer service, who sends it to the customer. Due within 48 hours of the PO (${fmt(ackDue(p))}); the customer signs before the factory order goes out.</div>${modal}`);
 }
 
-/* Chats: every inbound email or portal message is merged into a thread by sender and subject. status: open = their move is done, ours is due; awaiting = we replied, waiting on them; closed = resolved. */
-let ME = 'ryan';
+/* Chats: every email, and every message sent from a customer's order page, is merged into a thread by sender and subject. status: open = their move is done, ours is due; awaiting = we replied, waiting on them; closed = resolved. */
+let ME = 'marlene';
 /* A reply is drafted only when someone clicks Draft a reply (Morgan, Oct 29). The count shows whether the button earns its place. */
 const draftStats = { since:'2026-09-28', requested:11, sentAsIs:4, edited:5, discarded:2 };
-const TEAM = { ryan:'Ryan K.', melissa:'Melissa R.', marlene:'Marlene O.', alan:'Alan B.' };
+const TEAM = { marlene:'Marlene O.', jewel:'Jewel D.', taylor:'Taylor W.', ryan:'Ryan K.', melissa:'Melissa R.', alan:'Alan B.' };
+/* Who answers for each account in customer service: Jewel runs ILG, Marlene runs TCC and the general business.
+   Taylor follows deliveries across all of them. */
+const ACCOUNT_OWNER = { ilg:'jewel', tcc:'marlene' };
+const accountOwner = custId => ACCOUNT_OWNER[custId] || 'marlene';
 const threads = [
-  { id:'T3', subject:'Re: Fairway at Westchase – container 3', company:'ilg', contact:'ct1', assignee:'ryan', status:'open', po:'PO-4471', co:'CO-2031', unread:true,
-    draft:'Hi Dana,\n\nWe can move Container 3 to Feb 15. It is already in production at the mill (placed Sep 20), so we will hold it after production and book a Jan 5 sailing, which lands in Houston Feb 9 and delivers by Feb 12. Container 2 stays on Nov 20.\n\nYou will get a departure notice 10 days before it ships. If anything changes before then, update the date in your portal and we will adjust.\n\nRyan', msgs:[
+  { id:'T3', subject:'Re: Fairway at Westchase – container 3', company:'ilg', contact:'ct1', assignee:'jewel', status:'open', po:'PO-4471', co:'CO-2031', unread:true,
+    draft:'Hi Dana,\n\nWe can move Container 3 to Feb 15. It is already in production at the mill (placed Sep 20), so we will hold it after production and book a Jan 5 sailing, which lands in Houston Feb 9 and delivers by Feb 12. Container 2 stays on Nov 20.\n\nYou will get a departure notice 10 days before it ships. If anything changes before then, reply here or send a change request from your order page.\n\nJewel', msgs:[
     ['them','2026-10-25 16:40','Hi team, the GC pushed the Fairway schedule. Can we move container 3 to Feb 15 instead of Jan 15? Container 2 should stay as is.\n\nThanks,\nDana'],
     ['system','2026-10-25 16:41','Parsed as a change request on Container 3 (need-by Jan 15 → Feb 15). CO-2031 opened for review. Acknowledgement sent: "We received your request and will confirm within one business day."'] ] },
   { id:'T7', subject:'Production schedule – Lunar New Year shutdown', company:'daizhin', contact:'ct9', assignee:'ryan', status:'open', co:'CO-2034', unread:true,
     draft:'Dear Mr. Park,\n\nThank you for the notice. We will plan on 52 days of production for anything placed after Nov 5 through Feb 1.\n\nPlease confirm the open POs keep their current production dates: Fairway Container 3 (ready Nov 4), Peachtree Container 1 (ready Oct 23), and Lakeshore Containers 1 and 2 (complete).\n\nWe expect to send Peachtree Container 2 by Oct 30 so it clears before the shutdown.\n\nBest regards,\nRyan', msgs:[
     ['them','2026-10-23 03:12','Dear Ryan, please note the factory will close Jan 24 – Feb 1 for the holiday. Orders placed after Nov 5 should allow 52 days production until February. Current open POs are not affected.\n\nBest regards,\nJi-ho Park'],
     ['system','2026-10-23 03:13','Parsed as a vendor lead-time change. CO-2034 opened: production 45 → 52 days through Feb 1. Affects 2 unplaced shipments.'] ] },
-  { id:'T4', subject:'Peachtree balance – can it ship sooner?', company:'tcc', contact:'ct4', assignee:'ryan', status:'open', po:'PO-4488', co:'CO-2033',
-    draft:'Hi Luis,\n\nYes. We have 6,200 sq ft of Summit Hickory at our Georgia warehouse, so the 4,000 sq ft balance can ship the week of Nov 3 and arrive by Nov 10. I will confirm the pickup day once it is booked with the carrier.\n\nThe two containers stay on Dec 20 and Feb 10.\n\nRyan', msgs:[
+  { id:'T4', subject:'Peachtree balance – can it ship sooner?', company:'tcc', contact:'ct4', assignee:'marlene', status:'open', po:'PO-4488', co:'CO-2033',
+    draft:'Hi Luis,\n\nYes. We have 6,200 sq ft of Summit Hickory at our Georgia warehouse, so the 4,000 sq ft balance can ship the week of Nov 3 and arrive by Nov 10. I will confirm the pickup day once it is booked with the carrier.\n\nThe two containers stay on Dec 20 and Feb 10.\n\nMarlene', msgs:[
     ['them','2026-10-24 11:05','Luis here. The Peachtree crew wants to start the amenity floor early. Any chance the 4,000 sq ft balance from your Georgia warehouse could ship by Nov 10 instead of waiting for the end?'],
     ['system','2026-10-24 11:06','Parsed as a pull-in on Balance pallet (Feb 24 → Nov 10). CO-2033 opened. Acknowledgement sent.'] ] },
-  { id:'T8', subject:'New contact for ILG Dallas projects', company:'ilg', contact:'ct2', assignee:'melissa', status:'open', co:'CO-2035',
-    draft:'Hi Marcus,\n\nThanks for letting us know, and welcome. You are now the contact for the Dallas projects and will get the Lakeshore Flats updates.\n\nOne thing to confirm: both Lakeshore containers are set to a Dec 5 need-by, a date Renee gave us. Container 1 is on the water and lands Dec 12; Container 2 follows about a week later. Does Dec 5 still hold? If not, you can set the new date in your portal and we will adjust the plan.\n\nMelissa', msgs:[
+  { id:'T8', subject:'New contact for ILG Dallas projects', company:'ilg', contact:'ct2', assignee:'jewel', status:'open', co:'CO-2035',
+    draft:'Hi Marcus,\n\nThanks for letting us know, and welcome. You are now the contact for the Dallas projects and will get the Lakeshore Flats updates.\n\nOne thing to confirm: both Lakeshore containers are set to a Dec 5 need-by, a date Renee gave us. Container 1 is on the water and lands Dec 12; Container 2 follows about a week later. Does Dec 5 still hold? If not, reply with the new date and we will review it.\n\nJewel', msgs:[
     ['them','2026-10-22 09:30','Hello, I have taken over the Dallas projects from Renee Castillo, who left the company last month. Please send anything about Lakeshore Flats to me going forward.\n\nMarcus Hale\nProject Coordinator, ILG'],
     ['system','2026-10-22 09:31','New contact created: Marcus Hale (ILG). CO-2035 opened: primary contact change for Dallas jobs. Lakeshore Flats dates were given by Renee Castillo; flagged unverified.'] ] },
   { id:'T1', subject:'FW: TCC PO 2026-0502 – Sugarloaf Student Housing', company:'tcc', contact:'ct4', assignee:'marlene', status:'awaiting', po:'PO-4515', msgs:[
     ['them','2026-10-26 06:52','Forwarding the Sugarloaf PO from Luis. Three containers. First one needed March 1.\n\n— Isaac', ['TCC-PO-2026-0502.pdf']],
     ['system','2026-10-26 06:53','PO ingested as PO-4515 and added to the queue. Sent by a sales rep rather than the customer. Missing: ship-to address, need-by for shipments 2–3.'],
-    ['us','2026-10-26 06:53','Hi Luis, we received PO 2026-0502 for 150,000 sq ft of Summit Hickory and added it to your queue. Before we can place it with the factory we need:\n\n1. Ship-to address for the Sugarloaf job site\n2. Need-by dates for shipments 2 and 3 (shipment 1 is set for Mar 1, 2027)\n\nYou can add these in your portal. Shipment 1 must be placed by Nov 23 to arrive by Mar 1.', null, 'Automatic reply'] ] },
+    ['us','2026-10-26 06:53','Hi Luis, we received PO 2026-0502 for 150,000 sq ft of Summit Hickory and added it to your queue. Before we can place it with the factory we need:\n\n1. Ship-to address for the Sugarloaf job site\n2. Need-by dates for shipments 2 and 3 (shipment 1 is set for Mar 1, 2027)\n\nReply to this email, or answer on your order page. Shipment 1 must be placed by Nov 23 to arrive by Mar 1.', null, 'Automatic reply'] ] },
   { id:'T2', subject:'Purchase Order 00071 – Riverline Hall', company:'meridian', contact:'ct7', assignee:'marlene', status:'awaiting', po:'PO-4510', msgs:[
     ['them','2026-10-25 22:14','Please find our PO for the Riverline Hall project in Boise. We need the material on site by February 1. Let me know what else you need from us.\n\nTom Beckett', ['Meridian-PO-00071.pdf']],
     ['system','2026-10-25 22:15','No customer match. New customer created: Meridian Student Living. PO ingested as PO-4510 and added to the queue. Credit department notified. Ops tasks opened for preliminary notice and tax status.'],
     ['us','2026-10-25 22:15','Hi Tom, thanks for the order. We have it in our queue as PO-4510. Since this is your first order with Surface Edge, we need a new account package before we can place it with the factory. The link below takes about ten minutes. Our credit team reviews within two business days.\n\nTo make Feb 1, we need to place the order by Nov 9.', null, 'Automatic reply'] ] },
-  { id:'T9', subject:'Midtown Lofts and Buckhead Terrace – what we need', company:'fantasia', contact:'ct6', assignee:'marlene', status:'awaiting', po:'PO-4502', msgs:[
+  { id:'T9', subject:'Midtown Lofts and Buckhead Terrace – what we need', company:'fantasia', contact:'ct6', assignee:'marlene', status:'awaiting', po:'PO-4502', co:'CO-2032', msgs:[
     ['us','2026-10-02 10:20','Hi Priya, both POs are in your queue. We cannot place either with the factory until we have need-by dates and the 20% deposit. If the jobs are not scheduled yet, that is fine; reply when you know.', null, 'Automatic reply'],
-    ['us','2026-10-16 09:00','Reminder: Midtown Lofts and Buckhead Terrace are still waiting on need-by dates and deposit. Open your portal to add dates.', null, 'Scheduled reminder'],
-    ['system','2026-10-26 08:10','Priya set a need-by of Sep 1, 2027 on Midtown Lofts Container 1 in the portal. CO-2032 opened.'] ] },
+    ['us','2026-10-16 09:00','Reminder: Midtown Lofts and Buckhead Terrace are still waiting on need-by dates and deposit. Reply to this email, or answer on your order page.', null, 'Scheduled reminder'],
+    ['system','2026-10-26 08:10','Priya asked for a need-by of Sep 1, 2027 on Midtown Lofts Container 1 from her order page. CO-2032 opened for review.'] ] },
   { id:'T5', subject:'PO attached', company:null, contact:null, assignee:'marlene', status:'awaiting', msgs:[
     ['them','2026-10-23 14:31','PO attached.', ['PO.xlsx']],
     ['system','2026-10-23 14:32','Attachment is password-protected and could not be read. Sender orders@apexbuildgroup.com does not match a customer. Flagged for a human.'],
     ['us','2026-10-23 15:05','Thanks for sending this over. The spreadsheet is locked and we cannot open it. Could you resend as a PDF, or share the password? Also, who should we list as the project contact?'] ] },
-  { id:'T6', subject:'Cedar Ridge – ship to the job site please', company:'northwind', contact:'ct8', assignee:'ryan', status:'closed', po:'PO-4490', co:'CO-2028', msgs:[
+  { id:'T6', subject:'Cedar Ridge – ship to the job site please', company:'northwind', contact:'ct8', assignee:'marlene', status:'closed', po:'PO-4490', co:'CO-2028', msgs:[
     ['them','2026-10-22 09:12','Can the Cedar Ridge pallet go straight to the job site instead of our warehouse? Address is 4410 N Cedar Ridge Rd, Spokane.'],
     ['system','2026-10-22 09:13','Parsed as a destination change on Pallet 1. CO-2028 opened.'],
     ['us','2026-10-22 10:40','Done. Pallet 1 will deliver to 4410 N Cedar Ridge Rd. Estimated delivery Oct 30. You will get a notice the day before.'],
@@ -403,15 +433,52 @@ changes.unshift(
     impact:'Container 2 is not placed yet, so nothing at the mill changes; its place-by date moves two weeks later. Recommend: approve.' },
   { id:'CO-2040', context:'Customer', target:'tcc', by:'Customer · Luis Ortega (TCC)', via:'Email', received:'2026-10-26', type:'Billing contact change', from:'Amber Shaw', to:'ap@tccinteriors.com for all TCC invoices', email:'IN-7', thread:'T13', status:'pending',
     impact:'Applies to every TCC order. Recommend: approve and update the customer record.' });
-intake.unshift({ id:'IN-7', received:'2026-10-26 09:40', from:'Luis Ortega (TCC)', subject:'Sugarloaf address, Peachtree container 2, invoices', attach:'none (email body)', match:'TCC · 2 orders', result:'change', link:null, links:['CO-2038','CO-2039','CO-2040'], thread:'T13',
+intake.unshift({ id:'IN-7', via:'direct', received:'2026-10-26 09:40', from:'Luis Ortega (TCC)', subject:'Sugarloaf address, Peachtree container 2, invoices', attach:'none (email body)', match:'TCC · 2 orders', result:'change', link:null, links:['CO-2038','CO-2039','CO-2040'], thread:'T13',
   flags:['One email, three requests', 'Sugarloaf: ship-to address', 'Peachtree Container 2: need-by Feb 10 → Feb 24', 'TCC: billing email'], reply:'One acknowledgement covering all three' });
-threads.unshift({ id:'T13', subject:'Sugarloaf address, Peachtree container 2, invoices', company:'tcc', contact:'ct4', assignee:'ryan', status:'open', po:'PO-4515', cos:['CO-2038','CO-2039','CO-2040'], unread:true,
-  draft:'Hi Luis,\n\nThanks for these. In order:\n\n1. Sugarloaf ship-to: 2450 Sugarloaf Pkwy is now on all three containers.\n2. Peachtree Container 2: Feb 24 works. It is not placed with the mill yet, so nothing changes there except the date.\n3. Invoices: from now on they go to ap@tccinteriors.com.\n\nRyan', msgs:[
+threads.unshift({ id:'T13', subject:'Sugarloaf address, Peachtree container 2, invoices', company:'tcc', contact:'ct4', assignee:'marlene', status:'open', po:'PO-4515', cos:['CO-2038','CO-2039','CO-2040'], unread:true,
+  draft:'Hi Luis,\n\nThanks for these. In order:\n\n1. Sugarloaf ship-to: 2450 Sugarloaf Pkwy is now on all three containers.\n2. Peachtree Container 2: Feb 24 works. It is not placed with the mill yet, so nothing changes there except the date.\n3. Invoices: from now on they go to ap@tccinteriors.com.\n\nMarlene', msgs:[
   ['them','2026-10-26 09:40','Morning. Three things:\n\n1. Sugarloaf ship-to is 2450 Sugarloaf Pkwy, Lawrenceville GA 30045, same for all three containers.\n2. Peachtree: can container 2 move from Feb 10 to Feb 24? The second building slipped.\n3. Please send TCC invoices to ap@tccinteriors.com going forward instead of Amber.\n\nThanks,\nLuis'],
   ['system','2026-10-26 09:41','One email, three requests. Split into CO-2038 (Sugarloaf ship-to), CO-2039 (Peachtree Container 2 need-by) and CO-2040 (TCC billing contact). One acknowledgement sent covering all three.'] ] });
 const emailGroup = c => c.email ? changes.filter(x => x.email === c.email) : [];
 const threadsFor = tab => threads.filter(t => tab === 'inbox' ? (t.assignee === ME && t.status !== 'closed') : t.status === tab).sort((a, b) => b.msgs[b.msgs.length-1][1] > a.msgs[a.msgs.length-1][1] ? 1 : -1);
-const threadsOnPO = poId => threads.filter(t => t.po === poId || (t.cos || []).some(id => changes.find(c => c.id === id)?.po === poId));
+const threadsOnPO = poId => threads.filter(t => t.po === poId || (t.pos || []).includes(poId) || (t.cos || []).some(id => changes.find(c => c.id === id)?.po === poId));
+
+/* One email, four purchase orders (Alan's example, Nov 9). Luis wrote to Marlene's own address, so nothing reached the hub until she
+   forwarded it. The hub unwraps the forward, files it under Luis, and answers once for all four. */
+intake.push({ id:'IN-8', via:'fwd:marlene', received:'2026-10-26 08:12', from:'Luis Ortega (TCC)', subject:'TCC POs: Alder Park, Decatur Station, Emory Point, Kennesaw', attach:'4 PDFs', match:'TCC Interiors (existing)', result:'queued', link:null, links:['PO-4516','PO-4517','PO-4518','PO-4519'], thread:'T14',
+  flags:['One email, four purchase orders', 'Sent to Marlene, not the hub', 'Decatur Station: need-by missing', 'Emory Point: need-by for Container 2 missing', 'Kennesaw: ship-to address missing', 'Delivery contact missing on three'], reply:'One acknowledgement covering all four, sent to Luis Ortega at 8:13 am' });
+threads.push({ id:'T14', subject:'TCC POs: Alder Park, Decatur Station, Emory Point, Kennesaw', company:'tcc', contact:'ct4', assignee:'marlene', status:'awaiting', po:'PO-4516', pos:['PO-4516','PO-4517','PO-4518','PO-4519'], msgs:[
+  ['them','2026-10-26 08:05','Marlene, four POs attached for the spring jobs. Alder Park is the one that matters most, first container needed Mar 15. I will get you dates on the rest as the schedules firm up.\n\nLuis', ['TCC-PO-2026-0511.pdf','TCC-PO-2026-0512.pdf','TCC-PO-2026-0513.pdf','TCC-PO-2026-0514.pdf']],
+  ['system','2026-10-26 08:12','Forwarded in by Marlene at 8:12 am; Luis sent it to her address, not the hub. Unwrapped and filed under Luis Ortega (TCC). Four PDFs read as four purchase orders: PO-4516 Alder Park, PO-4517 Decatur Station, PO-4518 Emory Point and PO-4519 Kennesaw Commons, all in the queue.'],
+  ['us','2026-10-26 08:13','Hi Luis, we received all four purchase orders and added them to your queue. Here is what each still needs before we can place it with the factory:\n\n1. Alder Park Apartments (PO 2026-0511): nothing from you. The acknowledgement follows within 48 hours.\n2. Decatur Station Lofts (PO 2026-0512): a need-by date, and who the driver should call on site.\n3. Emory Point Student Housing (PO 2026-0513): a need-by date for Container 2, and who the driver should call on site.\n4. Kennesaw Commons (PO 2026-0514): the ship-to address, and who the driver should call on site.\n\nReply to this email, or answer on your order page. To make Mar 15, Alder Park Container 1 must be placed by Nov 25.', null, 'Automatic reply'] ] });
+
+/* What the hub does with mail that is not a new request from a customer (Nov 9): a copy of our own outbound email arriving by auto-CC
+   is filed as ours, the same email arriving by two routes is kept once, and mail that matches no customer, vendor or order is set aside. */
+intake.push(
+  { id:'IN-9', via:'cc:marlene', received:'2026-10-23 15:05', from:'Marlene O. (Surface Edge)', subject:'Re: PO attached', attach:'none', match:'Thread T5 · unknown sender', result:'filed', link:null, thread:'T5', flags:['Copy of our own reply, sent from Outlook', 'Filed under Marlene in the thread'], reply:'None. It is ours.' },
+  { id:'IN-10', via:'legacy', received:'2026-10-25 16:40', from:'Dana Whitfield (ILG)', subject:'Re: Fairway at Westchase – container 3', attach:'none (email body)', match:'ILG · PO-4471', result:'dup', link:null, thread:'T3', flags:['Same email as IN-3', 'Dana wrote to both addresses'], reply:'None. Already acknowledged once.' },
+  { id:'IN-11', via:'cc:melissa', received:'2026-10-24 11:42', from:'Melissa R. (Surface Edge)', subject:'Re: November sales meeting agenda', attach:'none', match:'No customer, vendor or order', result:'ignored', link:null, flags:['Caught by auto-CC', 'Internal recipients only'], reply:'None' });
+
+/* Where each message came from: email (five routes) or a message from a customer's order page; nothing else (Nov 9).
+   The sixth element of a message holds the route, as 'route' or 'route:teammate'. */
+const SRC = {
+  direct: ['envelope', 'Email', () => 'sent to the hub address'],
+  legacy: ['envelope', 'Email', () => `sent to ${HUB.legacy}, forwarded in`],
+  cc:     ['envelope', 'Email', who => `sent from ${who}'s Outlook, copied in by auto-CC`],
+  fwd:    ['envelope', 'Email', who => `forwarded in by ${who}`],
+  hub:    ['envelope', 'Email', () => 'sent from the hub'],
+  page:   ['chat-dots', 'Message', () => 'sent from the customer order page'],
+};
+const srcWho = k => TEAM[k] ? TEAM[k].split(' ')[0] : k ? k[0].toUpperCase() + k.slice(1) : 'a teammate';
+const srcInfo = code => { const [k, who] = String(code || 'direct').split(':'); const s = SRC[k] || SRC.direct; return { k, who, icon:s[0], kind:s[1], how:s[2](srcWho(who)) }; };
+const msgSrc = m => m[0] === 'system' ? null : m[5] || (m[0] === 'us' ? 'hub' : 'direct');
+const viaCode = via => via === 'Message' ? 'page' : 'direct';
+const srcIcon = code => { const s = srcInfo(code); return `<i class="bi bi-${s.icon} src-ico ${s.k === 'page' ? 'page' : ''}" title="${esc(s.kind)}: ${esc(s.how)}" role="img" aria-label="${esc(s.kind)}"></i>`; };
+const srcLabel = code => { const s = srcInfo(code); return `<span class="src ${s.k === 'page' ? 'page' : ''}" title="${esc(s.kind)}: ${esc(s.how)}">${srcIcon(code)}${esc(s.kind)}</span>`; };
+const srcLine = code => { const s = srcInfo(code); return `${srcLabel(code)} <span class="src-how">${esc(s.how)}</span>`; };
+const MSG_SRC = { T3:['direct'], T7:['fwd:ryan'], T4:['legacy'], T8:['legacy'], T1:['fwd:isaac', null, 'hub'], T2:['legacy', null, 'hub'], T9:['hub', 'hub'], T5:['legacy', null, 'cc:marlene'],
+  T6:['direct', null, 'cc:marlene', 'direct'], T11:['legacy', null, 'cc:melissa'], T12:['cc:ryan', 'direct'], T13:['direct'], T14:['fwd:marlene', null, 'hub'] };
+Object.entries(MSG_SRC).forEach(([id, list]) => list.forEach((src, i) => { if (src) thread(id).msgs[i][5] = src; }));
 
 /* ---------- milestone engine ---------- */
 const CONTAINER_STAGES = ['Placed with factory', 'Production complete', 'Departed origin port', 'Arrived US port', 'Cleared and released', 'Delivered'];
@@ -547,7 +614,7 @@ function nextActions() {
   pos.filter(p => p.ack.sent && !p.ack.signed && diffDays(TODAY, p.ack.sent) > 2).forEach(p => a.push({ id:'acksign-'+p.id, k:'info', t:`Chase the signed acknowledgement for ${p.job}`, d:`Sent ${fmt(p.ack.sent)}. The factory order waits for the signature.`, link:'po-'+p.id.slice(3), btn:'Approve: send reminder', toast:`Reminder sent to ${cust(p.customer).contact}.` }));
   pos.filter(p => p.lane === 'queue').forEach(p => { const r = queueReasons(p); if (!r.length) return;
     const waitingOn = p.gate.some(g => g[3] === 'pending' && g[2] === 'Customer') || shipsOf(p.id).some(s => !s.needBy);
-    a.push({ id:'remind-'+p.id, k:'muted', t:waitingOn ? `Remind ${cust(p.customer).name} what we still need on ${p.job}` : `Internal items open on ${p.job}`, d:r.join(' · '), link:'po-'+p.id.slice(3), btn: waitingOn ? 'Approve: send reminder' : null, open: !waitingOn, toast:`Reminder sent to ${cust(p.customer).contact} with ${r.length} open item${r.length>1?'s':''} and a portal link.` }); });
+    a.push({ id:'remind-'+p.id, k:'muted', t:waitingOn ? `Remind ${cust(p.customer).name} what we still need on ${p.job}` : `Internal items open on ${p.job}`, d:r.join(' · '), link:'po-'+p.id.slice(3), btn: waitingOn ? 'Approve: send reminder' : null, open: !waitingOn, toast:`Reminder sent to ${cust(p.customer).contact} with ${r.length} open item${r.length>1?'s':''} and a link to their order page.` }); });
   threads.filter(t => t.status === 'open').forEach(t => { const last = t.msgs.filter(m => m[0] === 'them').slice(-1)[0]; a.push({ id:'draft-'+t.id, k:'info', t:`Reply to ${t.contact ? contact(t.contact).name : 'sender'}: ${t.subject}`, d:`They wrote ${last ? fmt(last[1].slice(0, 10)) : 'recently'}: "${(last ? last[2] : '').replace(/\s+/g, ' ').slice(0, 110)}…" Draft a reply in the thread is one click away.`, link:'chat-'+t.id, open:true }); });
   shipments.filter(s => s.placedAt && s.stage === 1 && s.type === 'container').forEach(s => a.push({ id:'stop-'+s.id, k:'info', t:`"Stop us or it ships": ${s.name} of ${po(s.po).job} departs ${fmt(milestones(s)[2].date)}`, d:`Standing notice ${C.stopUsDays} days before departure. No reply means it ships.`, link:'po-'+s.po.slice(3), btn:'Approve: send notice', toast:'Departure notice sent. Customer has until departure to change.' }));
   shipments.filter(s => s.placedAt && !isDelivered(s) && overdueMs(s)).forEach(s => { const m = overdueMs(s), v = msVendor(s, m.i); a.push({ id:'overdue-'+s.id, k:'warn', t:`Check on ${s.name} of ${po(s.po).job}: ${(MS_SHORT[m.name] || m.name).toLowerCase()} not recorded`, d:`Estimated ${fmt(m.due)}; nothing recorded ${m.overdue} day${m.overdue > 1 ? 's' : ''} later. Later dates now count from today.`, link:'po-'+s.po.slice(3), btn:'Approve: ask for status', toast:`Status request sent to ${v ? esc(v.name) : 'the vendor'}.` }); });
@@ -564,10 +631,11 @@ let route = 'today';
    section stays in the hash, and a link to a route in another section becomes a page change. */
 const SECTION = document.body.dataset.section || 'dashboard';
 const ROOT = new URL('.', document.currentScript.src).href;
-const SECTIONS = { dashboard:['', 'today'], todo:['todo/', 'todo'], feed:['feed/', 'feed'], orders:['orders/', 'orders-production'], chats:['chats/', 'chats-inbox'], vendors:['vendors/', 'vendors'], customers:['customers/', 'customers'], contacts:['contacts/', 'contacts'], changes:['changes/', 'changes'], constraints:['constraints/', 'settings'], portal:['portal/', 'portal'] };
+const SECTIONS = { dashboard:['', 'today'], todo:['todo/', 'todo'], feed:['feed/', 'feed'], orders:['orders/', 'orders-production'], chats:['chats/', 'chats-inbox'], vendors:['vendors/', 'vendors'], customers:['customers/', 'customers'], contacts:['contacts/', 'contacts'], changes:['changes/', 'changes'], constraints:['constraints/', 'settings'], email:['email/', 'email'], portal:['portal/', 'portal'] };
 function sectionOf(r) {
   if (!r || r === 'today') return 'dashboard';
   if (r === 'settings') return 'constraints';
+  if (r === 'email') return 'email';
   if (r.startsWith('todo')) return 'todo';
   if (r.startsWith('feed')) return 'feed';
   if (r.startsWith('portal')) return 'portal';
@@ -592,7 +660,7 @@ document.addEventListener('click', e => {
 
 /* Every section is a fresh page load, so edits to the sample data (approvals, replies, lead times, who you are viewing as)
    ride along in sessionStorage and are merged back in by id. "Reset sample data" in the user menu clears them. */
-const STATE_KEY = 'se-state';
+const STATE_KEY = 'se-state-2';
 let resetting = false;
 const stores = () => ({ customers, vendors, contacts, pos, shipments, changes, intake, threads, C, LINES, T, navOpen, draftStats, done:[...done], openShips:[...openShips], ME, portalCustomer, lastChatTab });
 function saveState() { if (resetting) return; try { sessionStorage.setItem(STATE_KEY, JSON.stringify(stores())); } catch (e) {} }
@@ -606,7 +674,8 @@ function hydrate() {
   if (s.ME) ME = s.ME; if (s.portalCustomer) portalCustomer = s.portalCustomer; if (s.lastChatTab) lastChatTab = s.lastChatTab;
 }
 const isPortal = () => route.startsWith('portal');
-let portalCustomer = 'ilg';
+let portalCustomer = 'tcc';
+const pr = { key:null, sent:{} };   // the request form open on the customer page, and the ones already sent
 let renaming = null;
 let q = '';
 let groupBy = 'order';
@@ -626,13 +695,64 @@ function toast(msg) {
   else { el.classList.add('show'); setTimeout(() => el.remove(), 4000); }
 }
 
+/* ---------- change request replies ----------
+   Every decision emails the requester, and the team reads the email before it goes (Nov 9).
+   Requests split from one email are answered in one reply, once all of them are decided. */
+const crKind = c => ['Customer', 'Contact'].includes(c.context) || /ship-to|delivery contact|billing|contact/i.test(c.type) ? 'info' : 'schedule';
+const CR_KIND = { info:['Information', 'Addresses, contacts and billing. Record updates, usually a quick yes.'], schedule:['Schedule', 'Dates, quantities and lead times. These move production or freight, so purchasing looks first.'] };
+const coDated = c => !!c.ship && /need-by|pull in|push/i.test(c.type);
+const coThread = c => thread(c.thread) || threads.find(t => t.co === c.id || (t.cos || []).includes(c.id)) || null;
+const nextCoId = () => 'CO-' + (Math.max(...changes.map(c => Number(c.id.slice(3)))) + 1);
+function coLine(c, status) {
+  const label = coTarget(c).label, dated = coDated(c);
+  if (status === 'approved') return dated ? `${label} is confirmed for ${c.to}${/unknown|asap/i.test(c.from) ? '' : `, moved from ${c.from}`}. Your order page shows the new date.` : `Done: ${c.type.toLowerCase()} for ${label}. It now reads: ${c.to}.`;
+  if (status === 'modified') return `We cannot do ${c.to} for ${label} as asked. What we can do instead: ____`;
+  return `We looked at this request for ${label} (${c.from} → ${c.to}) and cannot make it work: ____ The confirmed ${dated ? 'date stays' : 'details stay'} as ${dated ? 'it was' : 'they were'}${dated && !/unknown/i.test(c.from) ? `, ${c.from}` : ''}.`;
+}
+function coReply(c, status, line) {
+  const group = emailGroup(c).length > 1 ? emailGroup(c) : [c], t = coThread(c);
+  const lines = group.map(x => x === c ? (line ?? c.replyText ?? coLine(c, status)) : x.status === 'pending' ? null : (x.replyText || coLine(x, x.status))).filter(Boolean);
+  return { to: whoSaid(c), from: sendAs(ME), subject: t ? `Re: ${t.subject.replace(/^(Re|FW): /i, '')}` : `${c.type}: ${coTarget(c).label}`,
+    body: `Hi ${whoSaid(c).split(' ')[0]},\n\n${lines.length > 1 ? lines.map((l, i) => `${i + 1}. ${l}`).join('\n') : lines[0]}\n\n${TEAM[ME].split(' ')[0]}` };
+}
+function postCoReply(c) {
+  const group = emailGroup(c), held = group.filter(x => x.status === 'pending').length;
+  if (group.length > 1 && held) return { held };
+  const r = coReply(c, c.status), m = ['us', nowStamp(), r.body, null, `${TEAM[ME]} · change request reply`, 'hub'];
+  let t = coThread(c);
+  if (t) { t.msgs.push(m); t.status = 'awaiting'; t.unread = false; t.draftShown = false; t.draftDismissed = true; }
+  else { const co = c.po ? cust(po(c.po).customer) : company(c.target), ct = co ? contactsOf(co.id).find(x => whoSaid(c).includes(x.name)) : null;
+    t = { id:newThreadId(), subject:r.subject, company: co ? co.id : null, contact: ct ? ct.id : null, assignee:ME, status:'awaiting', po:c.po || null, co:c.id, msgs:[m] }; threads.unshift(t); c.thread = t.id; }
+  return { held:0 };
+}
+let coPanel = null;   // the change request whose reply is open: { id, mode }
+function coPanelHtml(c) {
+  if (!coPanel || coPanel.id !== c.id || c.status !== 'pending') return '';
+  const mode = coPanel.mode, r = coReply(c, mode, coLine(c, mode)), others = emailGroup(c).filter(x => x !== c).length;
+  const verb = { approved:'Approve', modified:'Modify', rejected:'Reject' };
+  return `<div class="co-reply">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap"><div class="btn-group btn-group-sm" role="group" aria-label="Decision">${Object.keys(verb).map(k => `<button type="button" class="btn ${k === mode ? 'btn-secondary' : 'btn-outline-secondary'}" onclick="act.coOpen('${c.id}','${k}')">${verb[k]}</button>`).join('')}</div><span class="item-sub">What ${esc(r.to.split(' ')[0])} receives</span></div>
+    <div class="email"><div class="hd">To: ${esc(r.to)} · From: ${esc(r.from)} · Subject: ${esc(r.subject)}</div><p>Hi ${esc(r.to.split(' ')[0])},</p>
+      <label class="visually-hidden" for="coline-${c.id}">Reply</label><textarea class="form-control form-control-sm my-2" id="coline-${c.id}" rows="3">${esc(coLine(c, mode))}</textarea><p>${esc(TEAM[ME].split(' ')[0])}</p></div>
+    ${others ? `<div class="item-sub">Goes out as one reply with the other ${others} request${others > 1 ? 's' : ''} from the same email, once all of them are decided.</div>` : ''}
+    ${mode === 'approved' ? '' : `<div class="item-sub">${mode === 'modified' ? 'Say what we can do instead. The confirmed date or detail stays as it is until they agree.' : 'Give the reason. Nothing on the order changes.'}</div>`}
+    <div class="d-flex justify-content-end gap-2"><button class="btn btn-sm btn-outline-secondary" onclick="act.coClose()">Cancel</button><button class="btn btn-sm btn-primary" onclick="act.coSend('${c.id}')"><i class="bi bi-send me-1"></i>${verb[mode]} and send</button></div></div>`;
+}
+/* What a date request from the order page would mean, written for the team. A customer never sees this (Nov 9: no automatic no). */
+function coImpact(s, date) {
+  const pb = addDays(date, -totalDays(s));
+  if (s.placedAt) { const gap = diffDays(eta(s), date); return gap > 0 ? `${s.name} is already placed (${fmt(s.placedAt)}) and is estimated to deliver ${fmt(eta(s))}, ${gap} days after the date asked for. Sooner would mean stock from a Wanke warehouse at a different price plus freight. Check with Rob before answering.` : `${s.name} is already placed (${fmt(s.placedAt)}) and is estimated to deliver ${fmt(eta(s))}, ${-gap} days ahead of the date asked for, so it would be held or stored. Recommend: approve.`; }
+  return pb < TODAY ? `Not placed yet. To make ${fmt(date)} it had to be placed by ${fmt(pb)}; placed today it delivers ${fmt(addDays(TODAY, totalDays(s)))}. Sooner would mean warehouse stock at a different price plus freight. Check with Rob before answering.` : `Not placed yet, so nothing at the mill changes. The place-by date would be ${fmt(pb)}. Recommend: approve.`;
+}
+
 /* ---------- actions ---------- */
 const act = {
   completeAction(id, msg) { done.add(id); toast(`<b>Done.</b> ${msg}`); render(); },
-  decideCO(id, status) {
-    const c = changes.find(x => x.id === id); c.status = status; c.note = `You · ${fmt(TODAY)}`; c.decidedAt = iso(TODAY);
-    const who = c.by.split('·')[1].trim();
-    const log = msg => { if (c.po) po(c.po).activity.push([iso(TODAY), msg]); };
+  decideCO(id, status, opts = {}) {
+    const c = changes.find(x => x.id === id); if (!c || c.status !== 'pending') return;
+    if (opts.line != null) c.replyText = opts.line;
+    c.status = status; c.note = `You · ${fmt(TODAY)}`; c.decidedAt = iso(TODAY);
+    const who = whoSaid(c); let did = '', extra = '';
     if (status === 'approved') {
       if (c.ship) {
         const s = ship(c.ship);
@@ -641,19 +761,30 @@ const act = {
         else if (c.type === 'Push need-by') s.needBy = '2027-02-15';
         else if (c.type === 'Pull in') s.needBy = '2026-11-10';
         s.asap = false; delete s.needAfter;
-        log(`${c.id} approved. Milestones recalculated. ${who} notified.`);
-        toast(`<b>${c.id} approved.</b> Milestones recalculated and ${esc(who)} was notified.`);
-      } else if (c.id === 'CO-2034') { C.production = 52; toast('<b>CO-2034 approved.</b> Production constraint set to 52 days. Every Daizhin place-by date moved 7 days earlier.'); }
-      else if (c.id === 'CO-2035') { contact('ct1').primary = false; contact('ct2').primary = true; toast('<b>CO-2035 approved.</b> Marcus Hale is now the primary ILG contact. Lakeshore open order status resent.'); }
-      else { if (c.setDest) shipsOf(c.po).filter(s => /missing/i.test(s.dest)).forEach(s => { s.dest = c.setDest; }); log(`${c.id} approved. ${who} notified.`); toast(`<b>${c.id} approved.</b> ${esc(who)} was notified.`); }
-    } else if (status === 'rejected') {
-      log(`${c.id} rejected. ${who} notified with reason.`);
-      toast(`<b>${c.id} rejected.</b> A reply with the reason went to ${esc(who)}.`);
-    } else {
-      log(`${c.id} modified. Counter-proposal sent to ${who}.`);
-      toast(`<b>${c.id} modified.</b> Counter-proposal sent; awaiting ${esc(who)}.`);
+        did = 'Milestones recalculated.';
+      } else if (c.id === 'CO-2034') { C.production = 52; extra = ' Production constraint set to 52 days. Every Daizhin place-by date moved 7 days earlier.'; }
+      else if (c.id === 'CO-2035') { contact('ct1').primary = false; contact('ct2').primary = true; extra = ' Marcus Hale is now the primary ILG contact.'; }
+      else {
+        if (c.setDest) shipsOf(c.po).filter(s => /missing/i.test(s.dest)).forEach(s => { s.dest = c.setDest; });
+        if (c.setGate) { const g = po(c.po).gate.find(x => x[0] === c.setGate); if (g) g[3] = 'done'; }
+      }
     }
-    render();
+    const sent = postCoReply(c);
+    const told = sent.held ? `${who} gets one reply once the other ${sent.held} from the same email ${sent.held === 1 ? 'is' : 'are'} decided.` : `The reply to ${who} is in the thread.`;
+    if (c.po) po(c.po).activity.push([iso(TODAY), `${c.id} ${status}. ${did} ${sent.held ? 'Reply held until the rest of that email is decided.' : `${who} notified.`}`.replace(/\s+/g, ' ')]);
+    coPanel = null;
+    if (!opts.quiet) { toast(`<b>${c.id} ${status}.</b>${extra} ${did} ${esc(told)}`); render(); }
+  },
+  coOpen(id, mode) { coPanel = { id, mode }; renderMain(); if (mode !== 'approved') setTimeout(() => { const el = document.getElementById('coline-' + id); if (el) { el.focus(); const i = el.value.indexOf('____'); if (i >= 0) el.setSelectionRange(i, i + 4); } }, 0); },
+  coClose() { coPanel = null; renderMain(); },
+  coSend(id) {
+    const el = document.getElementById('coline-' + id), line = (el?.value || '').trim(), mode = coPanel ? coPanel.mode : 'approved';
+    if (!line || line.includes('____')) { toast(mode === 'modified' ? 'Say what we can do instead first.' : mode === 'rejected' ? 'Give the reason first.' : 'Write the reply first.'); el?.focus(); return; }
+    act.decideCO(id, mode, { line });
+  },
+  approveInfo(ids) {
+    const list = ids.split(',').filter(Boolean); list.forEach(id => act.decideCO(id, 'approved', { quiet:true }));
+    toast(`<b>${list.length} information request${list.length === 1 ? '' : 's'} approved.</b> The records are updated and each requester has a reply in their thread.`); render();
   },
   gate(poId, key, status) {
     const p = po(poId); const g = p.gate.find(x => x[0] === key); g[3] = status;
@@ -662,15 +793,29 @@ const act = {
     else toast(status === 'over' ? '<b>Override logged.</b> Visible on the order permanently.' : '<b>Checklist updated.</b>');
     render();
   },
-  setNeedBy(shipId, val) {
-    if (!val) { toast('Pick a date first.'); return; }
-    const s = ship(shipId); const p = po(s.po);
-    const id = 'CO-' + (2034 + changes.filter(c => c.id > 'CO-2033').length);
-    changes.unshift({ id, context:'Shipment', po:p.id, ship:shipId, by:`Customer · ${cust(p.customer).contact} (${cust(p.customer).name})`, via:'Portal', received:iso(TODAY), type: s.needBy ? 'Change need-by' : 'Set need-by', from: s.asap ? 'ASAP' : s.needBy ? fmtLong(s.needBy) : 'Unknown', to:fmtLong(val), status:'pending', impact:`Place-by would be ${fmt(addDays(val, -totalDays(s)))}. Recommend: approve.`, pendingDate: val });
-    p.activity.push([iso(TODAY), `Customer set need-by ${fmtLong(val)} on ${s.name} via portal. ${id} opened for review.`]);
-    toast(`<b>Thanks.</b> Surface Edge will confirm ${fmtLong(val)} for ${s.name}.`);
-    render();
+  /* The customer's one way to ask. Nothing is checked against lead times and nothing on the order changes: it becomes a thread,
+     and a change request too when it carries a date or answers something we asked for. */
+  prOpen(key) { pr.key = pr.key === key ? null : key; delete pr.sent[key]; renderMain(); setTimeout(() => document.getElementById(key.startsWith('date') ? 'pr-date' : 'pr-text')?.focus(), 0); },
+  prSend(key) {
+    const [kind, a, b] = key.split('|'), text = (document.getElementById('pr-text')?.value || '').trim(), date = document.getElementById('pr-date')?.value || '';
+    const s = kind === 'date' ? ship(a) : ship(document.getElementById('pr-ship')?.value || '') || null, p = po(kind === 'date' ? s.po : a); if (!p) return;
+    if (!text && !date) { toast(kind === 'date' ? 'Pick a date, or tell us what you know so far.' : 'Write a line first.'); document.getElementById(kind === 'date' ? 'pr-date' : 'pr-text')?.focus(); return; }
+    if (date && !s) { toast('Pick which shipment the date is for.'); document.getElementById('pr-ship')?.focus(); return; }
+    const c = cust(p.customer), who = c.contact, tid = newThreadId(), stamp = nowStamp(), moving = s && s.needBy && !s.asap;
+    const ask = kind === 'date' ? `Need-by date for ${s.name}` : kind === 'addr' ? 'Ship-to address' : kind === 'gate' ? p.gate.find(g => g[0] === b)[1] : null;
+    const said = [date ? `${moving ? 'Please move' : 'Need-by for'} ${s.name} ${moving ? 'to' : 'is'} ${fmtLong(date)}.` : '', text].filter(Boolean).join('\n\n');
+    let co = null; const open = f => { co = { id:nextCoId(), po:p.id, by:`Customer · ${who} (${c.name})`, via:'Message', received:iso(TODAY), status:'pending', thread:tid, ...f }; changes.unshift(co); };
+    if (date) open({ context:'Shipment', ship:s.id, type: moving ? (d(date) < d(s.needBy) ? 'Pull in' : 'Push need-by') : 'Set need-by', from: s.asap ? 'ASAP' : s.needBy ? fmtLong(s.needBy) : 'Unknown', to:fmtLong(date), pendingDate:date, impact:coImpact(s, date) });
+    else if (kind === 'addr') open({ context:'Order', type:'Set ship-to address', from:'Missing', to:text, setDest:`Job site, ${text}`, impact:'Fills the missing ship-to on this order. Recommend: approve.' });
+    else if (kind === 'gate' && b === 'delivery') open({ context:'Order', type:'Delivery contact', from:'Missing', to:text, setGate:'delivery', impact:'Who the carrier calls to set the delivery appointment. Recommend: approve, then add it to each shipment.' });
+    const from = `Sent from the order page by ${who}${ask ? `, answering "${ask}"` : ''}.`;
+    threads.unshift({ id:tid, subject:`${p.job}: ${ask || said.split(/[.?!\n]/)[0].slice(0, 60)}`, company:c.id, contact:(contactsOf(c.id).find(x => x.primary) || {}).id || null, assignee:accountOwner(c.id), status:'open', po:p.id, unread:true, ...(co ? { co:co.id } : {}),
+      msgs:[['them', stamp, said, null, null, 'page'], ['system', stamp, co ? `${from} ${co.id} opened for review. The page told them it is under review; nothing on the order changes until someone decides.` : `${from} No date or record change was read from it. Reply, or create a change request if it is one.`]] });
+    p.activity.push([iso(TODAY), `${who} sent ${co ? 'a change request' : 'a message'} from the order page${s ? ` about ${s.name}` : ''}.${co ? ` ${co.id} opened for review.` : ''}`]);
+    pr.sent[key] = true; pr.key = key;
+    toast('<b>Received.</b> It is under review, and we will get back to you by email.'); render();
   },
+  prConfirm() { const c = cust(portalCustomer); c.datesConfirmed = { at:iso(TODAY), by:c.contact }; toast('<b>Thank you.</b> Your Surface Edge team can see the dates are confirmed.'); render(); },
   rename(shipId) { renaming = shipId; render(); setTimeout(() => document.getElementById('rn-' + shipId)?.focus(), 0); },
   saveName(shipId) {
     const v = (document.getElementById('rn-' + shipId)?.value || '').trim(); const s = ship(shipId);
@@ -678,13 +823,14 @@ const act = {
     renaming = null; render();
   },
   cancelRename() { renaming = null; render(); },
-  remind(poId) { toast(`<b>Reminder sent</b> to ${cust(po(poId).customer).contact} with a portal link.`); },
+  remind(poId) { toast(`<b>Reminder sent</b> to ${cust(po(poId).customer).contact} with a link to their order page.`); },
   hold(shipId) { const s = ship(shipId); s.hold = !s.hold; po(s.po).activity.push([iso(TODAY), `${s.name} ${s.hold ? 'held in the queue' : 'released from hold'} by Ryan.`]); toast(s.hold ? `<b>${esc(s.name)} held.</b> It stays in the queue and drops out of the place-by actions until you release it.` : `<b>${esc(s.name)} released.</b> It will be proposed for placement when it is due.`); render(); },
   requestBooking(sid) { const s = ship(sid); s.bookingRequested = iso(TODAY); po(s.po).activity.push([iso(TODAY), `Booking requested for ${s.name}, to sail ${fmt(milestones(s)[2].date)}.`]); toast(`<b>Booking requested</b> for ${esc(s.name)}. If nothing comes back in ${C.bookingBack} days, it comes up to chase.`); render(); },
-  toggleLead(id) { const c = cust(id); c.showLeadTimes = !c.showLeadTimes; toast(`<b>${c.name}:</b> lead times ${c.showLeadTimes ? 'visible' : 'hidden'} in the portal.`); render(); },
+  toggleLead(id) { const c = cust(id); c.showLeadTimes = !c.showLeadTimes; toast(`<b>${c.name}:</b> lead times ${c.showLeadTimes ? 'visible' : 'hidden'} on their order page.`); render(); },
   setC(key, val, port) { const n = Number(val); if (isNaN(n)) return; if (port) C.ocean[port] = n; else C[key] = n; render(); },
   portalCustomer(id) { portalCustomer = id; render(); },
   intakeResolve(id) { intake.find(x => x.id === id).result = 'resolved'; toast('<b>Marked handled.</b> Sender asked for an unlocked PDF.'); render(); },
+  intakeRescue(id) { const i = intake.find(x => x.id === id); i.result = 'review'; i.flags = ['Marked order related by ' + TEAM[ME].split(' ')[0]]; toast('<b>Moved to Needs a human.</b> Match it to a customer or an order.'); render(); },
   ackPreview(poId) { ackOpen = ackOpen === poId ? null : poId; render(); },
   ackFromPurchasing(poId) { const p = po(poId); p.ack.fromPurchasing = iso(TODAY); p.activity.push([iso(TODAY), 'Entered in Navigator; the acknowledgement went to customer service.']); toast('<b>Recorded.</b> The Navigator acknowledgement is with customer service to send.'); render(); },
   ackSend(poId) { const p = po(poId); p.ack.sent = iso(TODAY); ackOpen = null; done.add('ack-' + poId); p.activity.push([iso(TODAY), `Acknowledgement sent to ${cust(p.customer).contact} for signature.`]); toast(`<b>Acknowledgement sent</b> to ${esc(cust(p.customer).contact)}. The factory order waits for the signature.`); render(); },
@@ -704,9 +850,9 @@ const act = {
     const t = thread(tid); const el = document.getElementById('reply-' + tid); const body = (el?.value || '').trim();
     if (!body) { toast('Write a reply first.'); el?.focus(); return; }
     const edited = fromDraft && body !== t.draft.trim(); if (fromDraft) draftStats[edited ? 'edited' : 'sentAsIs']++;
-    t.msgs.push(['us', '2026-10-26 ' + new Date().toTimeString().slice(0, 5), body, null, fromDraft ? `${TEAM[t.assignee] || 'Surface Edge'} · drafted by system${edited ? ', edited' : ''}` : null]);
+    t.msgs.push(['us', nowStamp(), body, null, fromDraft ? `${TEAM[ME]} · drafted by system${edited ? ', edited' : ''}` : TEAM[ME], 'hub']);
     t.status = 'awaiting'; t.unread = false; t.draftShown = false;
-    toast(`<b>Sent.</b> Emailed to ${t.contact ? esc(contact(t.contact).name) : 'the sender'} and the thread moved to Awaiting reply.`); render();
+    toast(`<b>Sent.</b> Emailed to ${t.contact ? esc(contact(t.contact).name) : 'the sender'} from ${sendAs(ME)}. The thread moved to Awaiting reply.`); render();
   },
   draftReply(tid) { const t = thread(tid); draftStats.requested++; if (!t.draft) { toast('<b>Prototype.</b> A draft from the order, the change request and this thread would appear here.'); return; } t.draftShown = true; t.draftDismissed = false; render(); setTimeout(() => document.getElementById('reply-' + tid)?.focus(), 0); },
   discardDraft(tid) { thread(tid).draftDismissed = true; draftStats.discarded++; render(); },
@@ -902,10 +1048,10 @@ const AUTO_SOURCE = { container:{ 1:"the mill's production report", 2:"the forwa
 const STEP_SOURCE = { proforma:"the mill's proforma email", arrivalNotice:"the forwarder's arrival notice", pickedUp:"the carrier's pickup confirmation" };
 const autoIcon = src => src ? `<i class="bi bi-robot ms-1 text-body-secondary" title="Recorded automatically from ${esc(src)}"></i>` : '';
 function msList(s, hideDates) {
-  const m = milestones(s), st = isPortal() ? [] : steps(s);
+  const m = milestones(s), portal = isPortal(), st = portal ? [] : steps(s);
   const stepLi = x => `<li class="step ${x.recorded || x.passed ? 'done' : 'future'} ${x.due ? 'late' : ''}"><span class="k"></span><span class="n">${esc(x.name)}${x.recorded && !(s.stepsByHand || {})[x.key] ? autoIcon(STEP_SOURCE[x.key]) : ''}</span><span class="dt ${x.due ? 'text-danger' : ''}">${x.recorded ? fmt(x.date) : x.passed ? 'not recorded' : x.due ? `due ${fmt(x.date)}, not recorded` : 'est. ' + fmt(x.date)}</span></li>`;
   return `<ul class="ms">${m.map(x => { const last = x.i === m.length - 1; const late = !x.done && s.needBy && last && diffDays(x.date, s.needBy) > 0; const hide = hideDates && !x.done && !last;
-    return `<li class="${x.done?'done':''} ${x.now?'now':''} ${(!x.done && !x.now)?'future':''} ${late || x.overdue ?'late':''}"><span class="k"></span><span class="n">${esc(x.name)}${x.actual && x.i > 0 && !s.via && !isPortal() ? autoIcon(AUTO_SOURCE[s.type][x.i]) : ''}</span><span class="dt ${x.overdue && !hide ? 'text-danger' : ''}">${hide ? '—' : x.overdue ? `due ${fmt(x.due)}, not recorded` : (x.actual ? '' : (s.placedAt || s.needBy ? 'est. ' : '')) + fmt(x.date)}</span></li>` + st.filter(y => y.after === x.i).map(stepLi).join(''); }).join('')}</ul>`;
+    return `<li class="${x.done?'done':''} ${x.now?'now':''} ${(!x.done && !x.now)?'future':''} ${!portal && (late || x.overdue) ?'late':''}"><span class="k"></span><span class="n">${esc(x.name)}${x.actual && x.i > 0 && !s.via && !portal ? autoIcon(AUTO_SOURCE[s.type][x.i]) : ''}</span><span class="dt ${x.overdue && !hide && !portal ? 'text-danger' : ''}">${hide ? '—' : x.overdue && !portal ? `due ${fmt(x.due)}, not recorded` : (x.actual ? '' : (s.placedAt || s.needBy ? 'est. ' : '')) + fmt(x.date)}</span></li>` + st.filter(y => y.after === x.i).map(stepLi).join(''); }).join('')}</ul>`;
 }
 
 const bookingNote = s => `<div class="item-sub mt-2"><i class="bi bi-calendar-check me-1"></i>Booked <span class="mono">${esc(s.booking.ref)}</span>, confirmed ${fmt(s.booking.confirmed)}${s.booking.vessel ? ` · ${esc(s.booking.vessel)}` : ''}${s.booking.container ? ` · container <span class="mono">${esc(s.booking.container)}</span>` : ''} · ETD ${fmt(s.booking.etd)} · ETA ${esc(s.port)} ${fmt(s.booking.eta)}</div>`;
@@ -1017,7 +1163,7 @@ function viewTodo(type) {
 }
 
 /* Feed: one stream of what happened, built from threads, milestones, bookings, change requests, and order activity. */
-const FEED_TYPES = [['system','Sent by system','Emails, reminders, and notes the system sent or recorded on its own.'],['customers','From customers','Messages and requests from customers, by email or the portal.'],['vendors','From vendors','Messages, bookings, and lead-time changes from factories, forwarders, and carriers.'],['milestones','Milestones','Orders placed, production finished, departures, arrivals, and deliveries as they were recorded.'],['team','Team','Decisions and changes made by people on the Surface Edge team.']];
+const FEED_TYPES = [['system','Sent by system','Emails, reminders, and notes the system sent or recorded on its own.'],['customers','From customers','Messages and requests from customers, by email or from their order page.'],['vendors','From vendors','Messages, bookings, and lead-time changes from factories, forwarders, and carriers.'],['milestones','Milestones','Orders placed, production finished, departures, arrivals, and deliveries as they were recorded.'],['team','Team','Decisions and changes made by people on the Surface Edge team.']];
 const FEED_ICON = { system:['gray','robot'], customers:['blue','building'], vendors:['amber','truck'], milestones:['green','flag'], team:['blue','person'] };
 const noteDate = note => { const m = /([A-Z][a-z]{2}) (\d{1,2})$/.exec(note || ''); return m ? iso(new Date(2026, MONTHS.indexOf(m[1]), Number(m[2]))) : iso(TODAY); };
 const byParty = by => /^Vendor/.test(by) ? 'vendors' : /^(Sales|Team)/.test(by) ? 'team' : 'customers';
@@ -1029,9 +1175,9 @@ function feedEvents() {
     const where = `<a href="#chat-${t.id}" class="text-decoration-none">${esc(t.subject)}</a>`;
     t.msgs.forEach(m => {
       const [side, at, body, , label] = m; const [date, time] = at.split(' ');
-      if (side === 'them') ev.push({ type: co && co.roles ? 'vendors' : 'customers', date, time, who: ct ? `${ct.name}${co ? ` · ${co.name}` : ''}` : 'Unknown sender', text: body, where, p });
+      if (side === 'them') ev.push({ type: co && co.roles ? 'vendors' : 'customers', date, time, who: ct ? `${ct.name}${co ? ` · ${co.name}` : ''}` : 'Unknown sender', text: body, where, p, src: msgSrc(m) });
       else if (side === 'system') ev.push({ type:'system', date, time, who:'System', text: body, where, p });
-      else { const auto = label && /automatic|reminder/i.test(label); ev.push({ type: auto ? 'system' : 'team', date, time, who: auto ? `System · ${label.toLowerCase()}` : (label && /drafted/.test(label) ? label : (TEAM[t.assignee] || 'Surface Edge')), text: body, where, p }); }
+      else { const auto = label && /automatic|reminder/i.test(label); ev.push({ type: auto ? 'system' : 'team', date, time, who: auto ? `System · ${label.toLowerCase()}` : (label || TEAM[t.assignee] || 'Surface Edge'), text: body, where, p, src: msgSrc(m) }); }
     });
   });
   shipments.forEach(s => {
@@ -1042,15 +1188,16 @@ function feedEvents() {
   });
   changes.forEach(c => {
     const p = c.po ? po(c.po) : null; const where = `<a href="#changes" class="text-decoration-none">${c.id}</a>${p ? ' · ' + orderLink(p) : ''}`;
-    if (!threads.some(t => t.co === c.id)) ev.push({ type: byParty(c.by), date: c.received, who: c.by.split('·')[1].trim(), text: `Requested: ${c.type}, ${c.from} → ${c.to} (via ${c.via.toLowerCase()}).`, where, p });
+    if (!threads.some(t => t.co === c.id)) ev.push({ type: byParty(c.by), date: c.received, who: c.by.split('·')[1].trim(), text: `Requested: ${c.type}, ${c.from} → ${c.to} (${c.via === 'Message' ? 'from the order page' : 'by email'}).`, where, p, src: coSrc(c) });
     if (c.status !== 'pending' && c.note) ev.push({ type:'team', date: c.decidedAt || noteDate(c.note), who: c.note.split('·')[0].trim(), text: `${CO_STATUS[c.status][1]} ${c.id}: ${c.type}, ${c.from} → ${c.to}.`, where, p });
   });
   pos.forEach(p => p.activity.forEach(([date, text]) => {
     if (/placed with|delivered|released to|CO-\d{4} (approved|rejected|modified)/i.test(text)) return;
-    if (/auto-reply|reminder sent|replied|received|parsed|started a portal chat/i.test(text) && threads.some(t => t.po === p.id && t.msgs.some(m => m[1].startsWith(date)))) return;
+    if (/auto-reply|reminder sent|replied|received|parsed|from the order page/i.test(text) && threadsOnPO(p.id).some(t => t.msgs.some(m => m[1].startsWith(date)))) return;
     const type = /overrid|marked complete|renamed|held|released from hold|for signature|recorded|Milestones recalculated/i.test(text) ? 'team' : /customer|portal/i.test(text) ? 'customers' : 'system';
     ev.push({ type, date, who: type === 'team' ? 'Team' : type === 'customers' ? cust(p.customer).name : 'System', text, where: orderLink(p), p });
   }));
+  customers.filter(c => c.datesConfirmed).forEach(c => ev.push({ type:'customers', date: c.datesConfirmed.at, who: `${c.datesConfirmed.by} · ${c.name}`, text: 'Confirmed the need-by dates on their open shipments.', where: `<a href="#customer-${c.id}" class="text-decoration-none">${esc(c.name)}</a>`, p: null, src: 'page' }));
   return ev.filter(e => e.date <= iso(TODAY)).sort((a, b) => (b.date + (b.time || '12:00')).localeCompare(a.date + (a.time || '12:00')));
 }
 const dayLabel = date => { const n = diffDays(TODAY, date); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : fmtLong(date); };
@@ -1062,12 +1209,29 @@ function viewFeed(type) {
   const tools = searchBox('Search the feed…') + filterTool('feedFilter', custOptions());
   let lastDay = null;
   const rows = shown.map(e => { const [ic, icon] = FEED_ICON[e.type]; const head = e.date !== lastDay ? `<li class="feed-day">${dayLabel(e.date)}</li>` : ''; lastDay = e.date;
-    return head + `<li class="feed-item"><div class="timeline-icon ${ic}"><i class="bi bi-${icon}"></i></div><div class="minw0 flex-grow-1"><div class="feed-line"><b>${esc(e.who)}</b> <span class="feed-text">${esc(e.text.replace(/\s+/g, ' ').slice(0, 220))}${e.text.length > 220 ? '…' : ''}</span></div><div class="feed-meta">${e.where}${e.time ? `<span class="mono">${e.time}</span>` : ''}</div></div></li>`; }).join('');
+    return head + `<li class="feed-item"><div class="timeline-icon ${ic}"><i class="bi bi-${icon}"></i></div><div class="minw0 flex-grow-1"><div class="feed-line"><b>${esc(e.who)}</b> <span class="feed-text">${esc(e.text.replace(/\s+/g, ' ').slice(0, 220))}${e.text.length > 220 ? '…' : ''}</span></div><div class="feed-meta">${e.src ? srcLabel(e.src) : ''}${e.where}${e.time ? `<span class="mono">${e.time}</span>` : ''}</div></div></li>`; }).join('');
   return dashHeader() + pageNav(dashTabs('feed'), tools) + typeTabs +
     tabDesc(type ? FEED_TYPES.find(t => t[0] === type)[2] : 'Everything that happened, newest first: what the system sent, what customers and vendors said, milestones recorded, and decisions the team made.') +
     `<div class="detail-card grow"><ul class="feed-list">${rows || '<li class="empty">Nothing matches.</li>'}</ul>${list.length > shown.length ? `<div class="text-center py-3 border-top"><button class="btn btn-sm btn-outline-secondary" onclick="act.feedMore()">Show earlier activity (${list.length - shown.length} more)</button></div>` : `<div class="detail-card-footer">Showing all ${list.length} events</div>`}</div>`;
 }
 let feedLimit = 40;
+
+/* A purchase order came in: now what? One real email followed through every screen it touches, so nobody has to hunt for an example
+   (Alan, Nov 9: "an email comes in to Marlene with four purchase orders attached from TCC. Can we start there?"). */
+function storyCard() {
+  const t = thread('T14'), ids = t ? t.pos : []; if (!t) return '';
+  const owed = ids.map(po).filter(Boolean).reduce((n, p) => n + ackNeeds(p).length, 0), cos = companyChanges('tcc').filter(c => c.status === 'pending').length;
+  const step = (n, title, sub, link, on = '') => `<a class="story-step" href="#${link}" ${on ? `onclick="${on}"` : ''}><span class="story-n">${n}</span><span class="minw0"><span class="story-t">${title}</span><span class="story-s">${sub}</span></span></a>`;
+  return `<div class="detail-card mb-3"><div class="detail-card-header"><h3>A purchase order came in. Now what?</h3><span class="card-note">one email from this morning, followed through</span></div>
+    <div class="story">
+      ${step(1, 'The email', `Luis sent four TCC POs to ${esc(firstName('marlene'))} at 8:05. She forwarded it in.`, 'chat-T14')}
+      ${step(2, 'What the hub read', 'Four PDFs, four orders, and what each one is missing.', 'intake')}
+      ${step(3, 'Four orders in the queue', 'Each waits on its own list. Nothing was typed.', 'orders-queue', "T.orderFilter='tcc'")}
+      ${step(4, 'What we asked for', `One acknowledgement at 8:13 listing ${owed} thing${owed === 1 ? '' : 's'} we need from TCC.`, 'chat-T14')}
+      ${step(5, 'What TCC sees', 'Their order page: every container, and what they owe us.', 'portal', "act.portalCustomer('tcc')")}
+      ${step(6, 'What comes back', `${cos} change request${cos === 1 ? '' : 's'} from TCC waiting on a decision.`, 'changes')}
+    </div></div>`;
+}
 
 /* Overview: the glance. Summary cards, what needs attention in production, the to-do mix, and performance over time. */
 function viewToday() {
@@ -1081,6 +1245,7 @@ function viewToday() {
   const urgent = acts.filter(a => a.k === 'crit').length;
   return dashHeader() + pageNav(dashTabs('today'), '') +
   `<div class="stat-cards">${statCard('Shipments in production', inProd, 'box-seam', 'blue', { route:'orders-production', group:'shipment', label:'Production shipments' })}${statCard('Shipments queued', queued, 'hourglass-split', 'gray', { route:'orders-queue', group:'shipment', label:'Queued shipments' })}${statCard('Need-by dates unknown', unknown, 'calendar-x', 'amber', { route:'orders-queue', group:'shipment', label:'Queue by shipment' })}${statCard('At risk of missing need-by', atRisk, 'exclamation-triangle', atRisk ? 'red' : 'green', { route:'orders-production', group:'shipment', label:'Production by shipment' })}${statCard('Change requests pending', pendingCO, 'arrow-left-right', pendingCO ? 'amber' : 'green', { route:'todo-decisions', label:'Decisions in To do' })}</div>
+  ${storyCard()}
   ${roleCard()}
   <div class="dashboard-grid mb-3">
     <div class="detail-card"><div class="detail-card-header"><h3>Needs attention in production</h3><div class="d-flex gap-3"><a class="card-action" href="#today" onclick="event.preventDefault();act.summary(true)"><i class="bi bi-envelope-paper me-1"></i>Weekly summary</a><a class="card-action" href="#orders-production" onclick="openAttention()">View all ${attention.length}</a></div>${summaryModal()}</div>
@@ -1093,16 +1258,17 @@ function viewToday() {
 }
 
 
-const intakeBadge = i => ({ queued: sb('pending', 'Queued · auto-replied'), change: sb('info', 'Change request'), review: sb('danger', 'Needs a human'), resolved: sb('inactive', 'Handled') }[i.result]);
+const intakeBadge = i => ({ queued: sb('pending', 'Queued · auto-replied'), change: sb('info', 'Change request'), review: sb('danger', 'Needs a human'), resolved: sb('inactive', 'Handled'), filed: sb('inactive', 'Our own reply · filed'), dup: sb('inactive', 'Duplicate · kept once'), ignored: sb('inactive', 'Not order related') }[i.result]);
+const INTAKE_QUIET = ['resolved', 'filed', 'dup', 'ignored'];   // nothing for a person to do
 const ordersTabs = tab => `<ul class="nav nav-tabs">
-  <li class="nav-item"><a class="nav-link ${tab==='intake'?'active':''}" href="#intake">Intake <span class="badge bg-secondary bg-opacity-10 text-secondary">${intake.filter(i => i.result !== 'resolved').length}</span></a></li>
+  <li class="nav-item"><a class="nav-link ${tab==='intake'?'active':''}" href="#intake">Intake <span class="badge bg-secondary bg-opacity-10 text-secondary">${intake.filter(i => !INTAKE_QUIET.includes(i.result)).length}</span></a></li>
   <li class="nav-item"><a class="nav-link ${tab==='queue'?'active':''}" href="#orders-queue">Queue <span class="badge bg-warning bg-opacity-10 text-warning">${pos.filter(p=>p.lane==='queue').length}</span></a></li>
   <li class="nav-item"><a class="nav-link ${tab==='production'?'active':''}" href="#orders-production">Production <span class="badge bg-success bg-opacity-10 text-success">${pos.filter(p=>p.lane==='production').length}</span></a></li>
   <li class="nav-item"><a class="nav-link ${tab==='complete'?'active':''}" href="#orders-complete">Complete <span class="badge bg-secondary bg-opacity-10 text-secondary">${pos.filter(p=>p.lane==='complete').length}</span></a></li></ul>`;
 
 const ordersHeader = () => pageHeader('Orders', 'Every purchase order, from arrival to final delivery and invoice.', `<a class="btn btn-outline-secondary btn-sm" href="#new-po"><i class="bi bi-plus-lg me-1"></i> Enter a PO by hand</a>`);
 const TAB_DESC = {
-  intake: 'Everything that arrives at <span class="mono">orders@surfaceedge.com</span>. The system reads the email and attachments, matches the customer, finds gaps, and replies before anyone touches it. New customers start their account package here.',
+  get intake() { return `Everything that reaches <span class="mono">${HUB.address}</span>: written to it, forwarded from <span class="mono">${HUB.legacy}</span>, copied in from the team's Outlook, or forwarded by hand. The hub reads the email and attachments, matches the customer, finds gaps, and replies before anyone touches it. Copies of our own replies are filed as ours, and the same email arriving twice is kept once.`; },
   queue: 'Captured but not actionable yet: waiting on a need-by date or paperwork, paused by the customer, or too far out to place with the factory.',
   production: 'The production line: orders placed with a factory or warehouse and moving through milestones to delivery and invoice.',
   complete: 'Every shipment delivered and invoiced. Kept for the record, reorders, and the customer\'s history.',
@@ -1257,16 +1423,23 @@ Object.assign(act, {
 const reps0 = () => [...new Set(customers.map(x => x.rep))].sort()[0];
 
 function viewIntake() {
-  const rows = intake.filter(i => (T.intakeFilter === 'all' || i.result === T.intakeFilter) && matches(i.subject, i.from, i.match)).sort((a, b) => T.intakeSort === 'oldest' ? (a.received > b.received ? 1 : -1) : (b.received > a.received ? 1 : -1));
-  const tools = searchBox('Search intake…') + filterTool('intakeFilter', [['all','All results'],['queued','Queued · auto-replied'],['change','Change requests'],['review','Needs a human'],['resolved','Handled']]) + sortTool('intakeSort', [['newest','Newest first'],['oldest','Oldest first']]);
+  const aside = intake.filter(i => i.result === 'ignored').length;
+  const rows = intake.filter(i => (T.intakeFilter === 'all' ? i.result !== 'ignored' : i.result === T.intakeFilter) && matches(i.subject, i.from, i.match)).sort((a, b) => T.intakeSort === 'oldest' ? (a.received > b.received ? 1 : -1) : (b.received > a.received ? 1 : -1));
+  const tools = searchBox('Search intake…') + filterTool('intakeFilter', [['all','All results'],['queued','Queued · auto-replied'],['change','Change requests'],['review','Needs a human'],['resolved','Handled'],['filed','Our own replies'],['dup','Duplicates'],['ignored','Not order related']]) + sortTool('intakeSort', [['newest','Newest first'],['oldest','Oldest first']]);
+  const open = i => i.link ? `<a class="btn btn-sm btn-outline-secondary text-nowrap" href="#${i.link.startsWith('CO') ? 'changes' : 'po-' + i.link.slice(3)}">Open ${esc(i.link)}</a>`
+    : i.links ? `<a class="btn btn-sm btn-outline-secondary text-nowrap" href="#chat-${i.thread}">Open ${i.links.length} ${i.links[0].startsWith('PO') ? 'orders' : 'changes'}</a>`
+    : i.result === 'review' ? `<button class="btn btn-sm btn-primary text-nowrap" onclick="act.intakeResolve('${i.id}')">Mark handled</button>`
+    : i.result === 'ignored' ? `<button class="btn btn-sm btn-outline-secondary text-nowrap" onclick="act.intakeRescue('${i.id}')">It is order related</button>`
+    : i.thread ? `<a class="btn btn-sm btn-outline-secondary text-nowrap" href="#chat-${i.thread}">Open thread</a>` : '';
   return ordersHeader() + pageNav(ordersTabs('intake'), tools) + tabDesc(TAB_DESC.intake) +
-  `<div class="data-table-wrapper mb-4"><div class="table-responsive"><table class="table table-hover"><thead><tr><th>Received</th><th>Email</th><th>Customer match</th><th>What the system found</th><th>Result</th><th style="width:1%"></th></tr></thead><tbody>
-    ${rows.map(i => `<tr class="${i.result==='resolved'?'opacity-50':''}"><td class="mono text-nowrap">${esc(i.received.slice(5))}</td><td class="item-name" style="min-width:220px">${esc(i.subject)}<div class="item-sub">${esc(i.from)} · ${esc(i.attach)}</div></td><td>${esc(i.match)}</td><td style="min-width:220px"><div class="tag-list">${i.flags.map(f => `<span class="tag">${esc(f)}</span>`).join('')}</div><div class="item-sub mt-1">Auto-reply: ${esc(i.reply)}</div></td><td>${intakeBadge(i)}</td><td>${i.link ? `<a class="btn btn-sm btn-outline-secondary text-nowrap" href="#${i.link.startsWith('CO') ? 'changes' : 'po-' + i.link.slice(3)}">Open ${esc(i.link)}</a>` : i.links ? `<a class="btn btn-sm btn-outline-secondary text-nowrap" href="#chat-${i.thread}">Open ${i.links.length} changes</a>` : (i.result === 'review' ? `<button class="btn btn-sm btn-primary text-nowrap" onclick="act.intakeResolve('${i.id}')">Mark handled</button>` : '')}</td></tr>`).join('')}
-  </tbody></table></div>${tableFooter(rows.length, 'emails')}</div>
-  ${detailCard('Example auto-reply', 'sent for PO-4515 at 6:53 am, no human involved', `<div class="email"><div class="hd">To: Luis Ortega (TCC) · Cc: Isaac Reyes · Subject: We received TCC PO 2026-0502 (Sugarloaf Student Housing)</div>
+  `<div class="data-table-wrapper mb-4"><div class="table-responsive"><table class="table table-hover"><thead><tr><th>Received</th><th>Email</th><th>Arrived via</th><th>Customer match</th><th>What the hub found</th><th>Result</th><th style="width:1%"></th></tr></thead><tbody>
+    ${rows.map(i => `<tr class="${INTAKE_QUIET.includes(i.result) ? 'opacity-50' : ''}"><td class="mono text-nowrap">${esc(i.received.slice(5))}</td><td class="item-name" style="min-width:220px">${esc(i.subject)}<div class="item-sub">${esc(i.from)} · ${esc(i.attach)}</div></td><td style="min-width:150px">${srcLabel(i.via)}<div class="item-sub">${esc(srcInfo(i.via).how)}</div></td><td>${esc(i.match)}</td><td style="min-width:220px"><div class="tag-list">${i.flags.map(f => `<span class="tag">${esc(f)}</span>`).join('')}</div><div class="item-sub mt-1">Auto-reply: ${esc(i.reply)}</div></td><td>${intakeBadge(i)}</td><td>${open(i)}</td></tr>`).join('')}
+    ${rows.length ? '' : '<tr><td colspan="7" class="empty">Nothing here.</td></tr>'}
+  </tbody></table></div><div class="table-footer"><span>${T.intakeFilter === 'all' && aside ? `${aside} email${aside === 1 ? '' : 's'} set aside as not order related. <a href="#intake" onclick="event.preventDefault();act.tool('intakeFilter','ignored')">Show</a>` : `How mail gets here is on <a href="#email">Email setup</a>.`}</span><span>Showing ${rows.length} of ${intake.length} emails</span></div></div>
+  ${detailCard('Example auto-reply', 'sent for PO-4515 at 6:53 am, no human involved', `<div class="email"><div class="hd">To: Luis Ortega (TCC) · Cc: Isaac Reyes · From: ${HUB.address} · Subject: We received TCC PO 2026-0502 (Sugarloaf Student Housing)</div>
     <p>Hi Luis, we received PO 2026-0502 for 150,000 sq ft of Summit Hickory and added it to your queue. Before we can place it with the factory we need:</p>
     <p>1. Ship-to address for the Sugarloaf job site<br>2. Need-by dates for shipments 2 and 3 (shipment 1 is set for Mar 1, 2027)</p>
-    <p>You can add these in your portal: <a href="#portal">surfaceedge.com/orders</a>. Shipment 1 must be placed by <b>Nov 23</b> to arrive by Mar 1.</p>
+    <p>Reply to this email, or answer on your order page: <a href="#portal" onclick="act.portalCustomer('tcc')">${pageUrl('tcc')}</a>. Shipment 1 must be placed by <b>Nov 23</b> to arrive by Mar 1.</p>
     <p>Still open on your other orders: Peachtree Commons balance pull-in is under review.</p></div>`)}`;
 }
 
@@ -1309,13 +1482,14 @@ function viewOrders(tab) {
 
 const CO_STATUS = { pending: ['pending', 'Pending'], approved: ['active', 'Approved'], rejected: ['danger', 'Rejected'], modified: ['info', 'Modified'] };
 const CONTEXT_ICON = { Shipment:'box-seam', Order:'file-earmark-text', Customer:'building', Vendor:'truck', Contact:'person' };
+const coSrc = c => { if (c.via === 'Message') return 'page'; const t = coThread(c), m = t && t.msgs.find(x => x[0] === 'them'); return m ? msgSrc(m) : 'direct'; };
 function coRow(c, opts = {}) {
-  const st = sb(...CO_STATUS[c.status]); const t = coTarget(c);
-  return actionItem(c.status === 'pending' ? 'warn' : 'muted',
+  const st = sb(...CO_STATUS[c.status]); const t = coTarget(c), pending = c.status === 'pending', open = coPanel && coPanel.id === c.id;
+  return actionItem(pending ? 'warn' : 'muted',
     `<span class="mono">${c.id}</span> ${esc(c.type)} · ${t.html} ${st}${opts.showContext === false ? '' : ` <span class="tag"><i class="bi bi-${CONTEXT_ICON[c.context]} me-1"></i>${c.context}</span>`}${c.email ? ` <a class="tag blue" href="#chat-${c.thread}" style="text-decoration:none" title="Split from one email; one reply answers all of them"><i class="bi bi-envelope me-1"></i>${emailGroup(c).indexOf(c) + 1} of ${emailGroup(c).length} from one email</a>` : ''}`,
-    `<span class="mono">${esc(c.from)} → ${esc(c.to)}</span> · ${esc(c.by)} via ${esc(c.via)} · ${fmt(c.received)}${c.impact ? `<div class="mt-1"><b>Impact:</b> ${esc(c.impact)}</div>` : ''}${c.note ? `<div class="text-body-secondary">${CO_STATUS[c.status][1]} by ${esc(c.note)}</div>` : ''}`,
-    c.status === 'pending' ? `<button class="btn btn-sm btn-primary" onclick="act.decideCO('${c.id}','approved')"><i class="bi bi-check-lg me-1"></i>Approve</button><button class="btn btn-sm btn-outline-secondary" onclick="act.decideCO('${c.id}','modified')"><i class="bi bi-pencil me-1"></i>Modify</button><button class="btn btn-sm btn-outline-danger" onclick="act.decideCO('${c.id}','rejected')"><i class="bi bi-x-lg me-1"></i>Reject</button>` : '',
-    c.status !== 'pending' ? 'done' : '');
+    `<span class="mono">${esc(c.from)} → ${esc(c.to)}</span> · ${esc(c.by)} · ${srcLabel(coSrc(c))} · ${fmt(c.received)}${c.impact ? `<div class="mt-1"><b>Impact:</b> ${esc(c.impact)}</div>` : ''}${c.note ? `<div class="text-body-secondary">${CO_STATUS[c.status][1]} by ${esc(c.note)}</div>` : ''}${pending && !open ? `<div class="mt-1"><a href="#" onclick="event.preventDefault();act.coOpen('${c.id}','approved')"><i class="bi bi-envelope-open me-1"></i>What ${esc(whoSaid(c).split(' ')[0])} receives</a></div>` : ''}${coPanelHtml(c)}`,
+    pending && !open ? `<button class="btn btn-sm btn-primary" onclick="act.decideCO('${c.id}','approved')"><i class="bi bi-check-lg me-1"></i>Approve</button><button class="btn btn-sm btn-outline-secondary" onclick="act.coOpen('${c.id}','modified')"><i class="bi bi-pencil me-1"></i>Modify</button><button class="btn btn-sm btn-outline-danger" onclick="act.coOpen('${c.id}','rejected')"><i class="bi bi-x-lg me-1"></i>Reject</button>` : '',
+    pending ? '' : 'done');
 }
 function viewChanges() {
   const count = s => changes.filter(c => c.status === s).length;
@@ -1323,10 +1497,13 @@ function viewChanges() {
   list = coSort === 'context' ? [...list].sort((a, b) => CONTEXTS.indexOf(a.context) - CONTEXTS.indexOf(b.context) || (b.received > a.received ? 1 : -1)) : [...list].sort((a, b) => b.received > a.received ? 1 : -1);
   const contextSelect = filterTool('coContext', [['All','All contexts'], ...CONTEXTS.map(x => [x, `${x} (${changes.filter(c => c.status === coTab && c.context === x).length})`])]);
   const sortToggle = sortTool('coSort', [['newest','Newest first'],['context','By context']]);
+  /* Pending: the quick ones first. An address or a contact is a record update; a date moves production or freight (Nov 9). */
+  const group = kind => { const items = list.filter(c => crKind(c) === kind); return items.length ? `<li class="list-head"><span><b>${CR_KIND[kind][0]}</b> <span class="count">${items.length}</span><span class="d-none d-md-inline"> ${CR_KIND[kind][1]}</span></span>${kind === 'info' && items.length > 1 ? `<button class="btn btn-sm btn-outline-secondary" onclick="act.approveInfo('${items.map(c => c.id).join(',')}')"><i class="bi bi-check2-all me-1"></i>Approve all ${items.length}</button>` : ''}</li>${items.map(c => coRow(c)).join('')}` : ''; };
+  const rows = coTab === 'pending' ? group('info') + group('schedule') : list.map(c => coRow(c)).join('');
   return pageHeader('Change requests', 'Every requested change, from anyone, waiting on a decision.') +
   pageNav(tabsUl(CO_TABS.map(t => [t[0], t[1], count(t[2]), t[3]]), CO_TABS.find(t => t[2] === coTab)[0]), searchBox('Search change requests…') + contextSelect + sortToggle) +
-  tabDesc({ pending:'Waiting on a decision from Surface Edge. The system drafts the impact; a person clicks.', approved:'Accepted as requested. Milestones, constraints, or records were updated and the requester was told.', modified:'Accepted with changes. A counter-proposal went back to the requester.', rejected:'Declined with a reason. The requester was told what would make it workable.' }[coTab]) +
-  `<div class="detail-card grow"><ul class="action-list">${list.length ? list.map(c => coRow(c)).join('') : `<li class="empty">No ${coTab} change requests${coContext !== 'All' ? ' for ' + coContext.toLowerCase() + 's' : ''}.</li>`}</ul>${tableFooter(list.length, 'change requests')}</div>`;
+  tabDesc({ pending:'Waiting on a decision from Surface Edge. Information first, since those clear fast; the hub drafts the impact and a person clicks. Every decision sends a reply, and you can read it before it goes.', approved:'Accepted as requested. Milestones, constraints, or records were updated and the requester was told.', modified:'Accepted with changes. A counter-proposal went back to the requester.', rejected:'Declined with a reason. The requester was told what would make it workable.' }[coTab]) +
+  `<div class="detail-card grow"><ul class="action-list">${list.length ? rows : `<li class="empty">No ${coTab} change requests${coContext !== 'All' ? ' for ' + coContext.toLowerCase() + 's' : ''}.</li>`}</ul>${tableFooter(list.length, 'change requests')}</div>`;
 }
 
 /* Notes and a link to the job folder on every order, from the scope page ("notes and links to the job folder").
@@ -1487,7 +1664,7 @@ function viewCustomers(tab) {
   if (tab === 'reps') return pageHeader('Customers', 'Companies that buy from Surface Edge.') + pageNav(tabs, '') + tabDesc('Each salesperson\'s accounts and the orders they handled: how complete POs arrive, how often they change, and what is still missing.') + repsTable();
   return pageHeader('Customers', 'Companies that buy from Surface Edge.', `<button class="btn btn-primary btn-sm" onclick="act.stub('<b>Prototype.</b> New customer form would open here.')"><i class="bi bi-plus-lg me-1"></i> New customer</button>`) + pageNav(tabs, tools) + tabDesc(desc) +
   `<div class="data-table-wrapper"><div class="table-responsive"><table class="table table-hover"><thead><tr><th>Customer</th><th>Contact</th><th class="num">Active</th><th class="num">Queued</th><th class="num">Open changes</th><th class="num">PO completeness</th><th class="num">Changes / 90d</th><th>Status</th></tr></thead><tbody>
-    ${rows.map(c => { const cp = pos.filter(p => p.customer === c.id); return `<tr class="link" onclick="go('customer-${c.id}')"><td class="item-name"><a href="#customer-${c.id}">${esc(c.name)}</a><div class="item-sub">${esc(c.hq)} · rep ${esc(c.rep)}</div></td><td>${esc(c.contact)}</td><td class="num">${cp.filter(p=>p.lane==='production').length}</td><td class="num">${cp.filter(p=>p.lane==='queue').length}</td><td class="num">${companyChanges(c.id).filter(x=>x.status==='pending').length}</td><td class="num">${c.completeness}%</td><td class="num">${c.cos90}</td><td>${{ active: sb('active', 'Active'), onboarding: sb('pending', 'Onboarding'), inactive: sb('inactive', 'Inactive') }[custStatus(c)]}</td></tr>`; }).join('')}
+    ${rows.map(c => { const cp = pos.filter(p => p.customer === c.id); return `<tr class="link" onclick="go('customer-${c.id}')"><td class="item-name"><a href="#customer-${c.id}">${esc(c.name)}</a><div class="item-sub">${esc(c.hq)} · rep ${esc(c.rep)} · ${esc(firstName(accountOwner(c.id)))} in customer service</div></td><td>${esc(c.contact)}</td><td class="num">${cp.filter(p=>p.lane==='production').length}</td><td class="num">${cp.filter(p=>p.lane==='queue').length}</td><td class="num">${companyChanges(c.id).filter(x=>x.status==='pending').length}</td><td class="num">${c.completeness}%</td><td class="num">${c.cos90}</td><td>${{ active: sb('active', 'Active'), onboarding: sb('pending', 'Onboarding'), inactive: sb('inactive', 'Inactive') }[custStatus(c)]}</td></tr>`; }).join('')}
     ${rows.length ? '' : '<tr><td colspan="8" class="empty">No customers match.</td></tr>'}
   </tbody></table></div>${tableFooter(rows.length, 'customers')}</div>
   <p class="item-sub mt-2">PO completeness: share of required fields present when the PO first arrived. Changes / 90d: change requests received in the last 90 days. Both are also <a href="#customers-reps">broken out by salesperson</a>.</p>`;
@@ -1505,6 +1682,11 @@ const companyChanges = id => changes.filter(c => c.target === id || (c.po && po(
 let exportOpen = null;   // the customer whose report preview is open
 const STATUS_SENT = { ilg:'2026-10-20', tcc:'2026-10-21', northwind:'2026-10-13' };
 customers.forEach(c => { c.statusSent = STATUS_SENT[c.id] || null; });
+/* The one column that made the old spreadsheet work: "here are the dates you gave us, are they still good?" (Rob, Nov 9).
+   The customer confirms on their order page; who and when is kept. Confirmed before the last status went out means it is due again. */
+const DATES_CONFIRMED = { ilg:{ at:'2026-10-21', by:'Dana Whitfield' }, tcc:{ at:'2026-10-14', by:'Luis Ortega' }, northwind:{ at:'2026-10-13', by:'Gail Munro' } };
+customers.forEach(c => { c.datesConfirmed = DATES_CONFIRMED[c.id] || null; });
+const datesFresh = c => !!c.datesConfirmed && (!c.statusSent || c.datesConfirmed.at >= c.statusSent);
 const fmtUS = dt => { const x = d(dt); return `${x.getMonth() + 1}/${x.getDate()}/${x.getFullYear()}`; };
 const needUS = s => s.asap ? 'ASAP' : s.needBy ? fmtUS(s.needBy) : 'TBD';
 const lineOf = s => linesOf(po(s.po))[0];
@@ -1569,8 +1751,8 @@ Object.assign(act, {
     const c = cust(custId), pc = contactsOf(c.id).find(x => x.primary), rows = statusRows(c.id), orders = [...new Set(rows.map(s => s.po))], stamp = nowStamp();
     if (!pc) { toast('No primary contact to send to.'); return; }
     const subject = `${c.name} open order status ${fmtUS(TODAY)}`;
-    const body = `Hi ${pc.name.split(' ')[0]},\n\nAttached is your open order status as of ${fmtLong(TODAY)}: ${rows.length} shipment${rows.length === 1 ? '' : 's'} across ${orders.length} order${orders.length === 1 ? '' : 's'}.\n\nPlease look over the need by dates and reply with anything that has moved. Whatever you send back becomes a change request on the order, and the notes column carries forward to next week.\n\n${TEAM[ME]}`;
-    threads.unshift({ id:newThreadId(), subject, company:c.id, contact:pc.id, assignee:ME, status:'awaiting', unread:false, custSeen:false, msgs:[['us', stamp, body, [statusFile(c, 'customer')], `${TEAM[ME]} · open order status`], ['system', stamp, `Sent to ${pc.name}. A reply that changes a date opens a change request; the next one goes in ${C.standingEmailDays} days.`]] });
+    const body = `Hi ${pc.name.split(' ')[0]},\n\nAttached is your open order status as of ${fmtLong(TODAY)}: ${rows.length} shipment${rows.length === 1 ? '' : 's'} across ${orders.length} order${orders.length === 1 ? '' : 's'}.\n\nThe same list is always current at ${pageUrl(c.id)}. Please look over the need by dates and confirm them there, or reply with anything that has moved. Whatever you send back becomes a change request for us to review, and the notes column carries forward to next week.\n\n${TEAM[ME]}`;
+    threads.unshift({ id:newThreadId(), subject, company:c.id, contact:pc.id, assignee:ME, status:'awaiting', unread:false, msgs:[['us', stamp, body, [statusFile(c, 'customer')], `${TEAM[ME]} · open order status`, 'hub'], ['system', stamp, `Sent to ${pc.name}. A reply that changes a date opens a change request; the next one goes in ${C.standingEmailDays} days.`]] });
     c.statusSent = iso(TODAY); done.add('status-' + c.id);
     orders.forEach(poId => { const n = rows.filter(s => s.po === poId).length; po(poId).activity.push([iso(TODAY), `Open order status sent to ${pc.name} (${n} shipment${n === 1 ? '' : 's'} on this order).`]); });
     exportOpen = null; toast(`<b>Sent.</b> ${esc(subject)} emailed to ${esc(pc.name)} with the CSV attached. The thread is in Chats, awaiting reply.`); render();
@@ -1578,7 +1760,7 @@ Object.assign(act, {
   notifyUnreachable(sid) {
     const s = ship(sid), p = po(s.po), c = cust(p.customer), pc = contactsOf(c.id).find(x => x.primary), cr = vendor(s.appt.carrier), who = s.delivery.name.split(',')[0], stamp = nowStamp();
     const body = `Hi ${pc ? pc.name.split(' ')[0] : 'there'},\n\n${cr.name} has called ${who} (${s.delivery.phone}) ${s.appt.attempts.length} times since ${fmtLong(s.appt.attempts[0])} to set the delivery appointment for ${s.name} of ${p.job}, estimated ${fmtLong(eta(s))}, and has not reached anyone. The site asks for ${s.appt.notice} hours' notice, so the truck cannot be dispatched until someone confirms a time, and a missed delivery adds a redelivery charge.\n\nPlease reply with a delivery window that works, or someone else who can take the carrier's call.\n\n${TEAM[ME]}`;
-    threads.unshift({ id:newThreadId(), subject:`Action required: delivery appointment for ${p.job} – ${s.name}`, company:c.id, contact:pc ? pc.id : null, assignee:ME, status:'awaiting', unread:false, custSeen:false, po:p.id, msgs:[['us', stamp, body, null, `${TEAM[ME]} · delivery hold-up`], ['system', stamp, `Flagged "Action required". ${cr.name} holds dispatch until the customer confirms a window.`]] });
+    threads.unshift({ id:newThreadId(), subject:`Action required: delivery appointment for ${p.job} – ${s.name}`, company:c.id, contact:pc ? pc.id : null, assignee:ME, status:'awaiting', unread:false, po:p.id, msgs:[['us', stamp, body, null, `${TEAM[ME]} · delivery hold-up`, 'hub'], ['system', stamp, `Flagged "Action required". ${cr.name} holds dispatch until the customer confirms a window.`]] });
     s.appt.notified = iso(TODAY); done.add('unreach-' + sid);
     p.activity.push([iso(TODAY), `${s.name}: ${cr.name} could not reach ${who} after ${s.appt.attempts.length} calls. ${pc ? pc.name : 'The customer'} notified, flagged "Action required".`]);
     toast(`<b>Sent.</b> ${esc(pc ? pc.name : c.name)} told that ${esc(cr.name)} cannot reach ${esc(who)}; flagged "Action required".`); render();
@@ -1603,7 +1785,7 @@ const warnIf = cond => cond ? 'warning' : 'secondary';
 function feedRowsHtml(list, empty) {
   let lastDay = null;
   const rows = list.map(e => { const [ic, icon] = FEED_ICON[e.type]; const head = e.date !== lastDay ? `<li class="feed-day">${dayLabel(e.date)}</li>` : ''; lastDay = e.date;
-    return head + `<li class="feed-item"><div class="timeline-icon ${ic}"><i class="bi bi-${icon}"></i></div><div class="minw0 flex-grow-1"><div class="feed-line"><b>${esc(e.who)}</b> <span class="feed-text">${esc(e.text.replace(/\s+/g, ' ').slice(0, 220))}${e.text.length > 220 ? '…' : ''}</span></div><div class="feed-meta">${e.where}${e.time ? `<span class="mono">${e.time}</span>` : ''}</div></div></li>`; }).join('');
+    return head + `<li class="feed-item"><div class="timeline-icon ${ic}"><i class="bi bi-${icon}"></i></div><div class="minw0 flex-grow-1"><div class="feed-line"><b>${esc(e.who)}</b> <span class="feed-text">${esc(e.text.replace(/\s+/g, ' ').slice(0, 220))}${e.text.length > 220 ? '…' : ''}</span></div><div class="feed-meta">${e.src ? srcLabel(e.src) : ''}${e.where}${e.time ? `<span class="mono">${e.time}</span>` : ''}</div></div></li>`; }).join('');
   return `<div class="detail-card"><ul class="feed-list">${rows || `<li class="empty">${empty}</li>`}</ul></div>`;
 }
 const orderRow = p => { const h = poHealth(p); return actionItem(p.lane === 'complete' ? 'good' : h, `<a href="#po-${p.id.slice(3)}" class="text-decoration-none">${esc(p.job)}</a> <span class="mono text-body-secondary fw-normal">${p.id}</span>`, `${sqft(p.sqft)} · ${shipsOf(p.id).length} shipments · ${p.lane === 'queue' ? queueReasons(p).join(' · ') || 'waiting to be placed' : p.lane === 'complete' ? 'complete' : 'in production'}`, p.lane === 'complete' ? sb('active', 'Complete') : `${sb({ queue:'pending', production:'info' }[p.lane], LANE_LABEL[p.lane])}${h === 'crit' || h === 'warn' ? ' ' + pill({ k:h, t:PO_LABEL[h] }) : ''}`); };
@@ -1631,12 +1813,14 @@ function viewCustomer(id, tab) {
     : tab === 'activity' ? feedRowsHtml(acts.slice(0, 60), 'No activity yet.')
     : listCard(['queue', 'production', 'complete'].flatMap(l => cp.filter(p => p.lane === l)).map(orderRow), 'No orders yet.');
   const pc = cts.find(x => x.primary);
-  return pageHeader(esc(c.name), `Customer · ${esc(c.hq)} · rep ${esc(c.rep)}`, `${c.onboarded ? sb('active', 'Onboarded') : sb('pending', 'Onboarding')}<button class="btn btn-outline-secondary btn-sm" onclick="act.exportPreview('${c.id}')"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Open order status</button><a class="btn btn-outline-secondary btn-sm" href="#portal" onclick="act.portalCustomer('${c.id}')"><i class="bi bi-eye me-1"></i> View their portal</a><button class="btn btn-outline-secondary btn-sm" onclick="act.remind('${(firstQueued || cp[0] || {}).id || ''}')" ${firstQueued ? '' : 'disabled'}><i class="bi bi-bell me-1"></i> Send reminder</button>${exportModal(c)}`, { back: 'customers' }) +
+  return pageHeader(esc(c.name), `Customer · ${esc(c.hq)} · rep ${esc(c.rep)} · customer service ${esc(firstName(accountOwner(c.id)))}`, `${c.onboarded ? sb('active', 'Onboarded') : sb('pending', 'Onboarding')}<button class="btn btn-outline-secondary btn-sm" onclick="act.exportPreview('${c.id}')"><i class="bi bi-file-earmark-spreadsheet me-1"></i> Open order status</button><a class="btn btn-outline-secondary btn-sm" href="#portal" onclick="act.portalCustomer('${c.id}')"><i class="bi bi-eye me-1"></i> View their portal</a><button class="btn btn-outline-secondary btn-sm" onclick="act.remind('${(firstQueued || cp[0] || {}).id || ''}')" ${firstQueued ? '' : 'disabled'}><i class="bi bi-bell me-1"></i> Send reminder</button>${exportModal(c)}`, { back: 'customers' }) +
     banner + pageNav(tabs, tools) +
     `<div class="show-layout"><div class="show-main">${main}</div><div class="show-sidebar">
       ${detailCard('Account', '', `<ul class="meta-list">
         <li class="meta-item"><span class="meta-label">Primary contact</span><span class="meta-value">${pc ? `<a href="#contact-${pc.id}">${esc(pc.name)}</a><div class="fw-normal text-body-secondary mono">${esc(pc.email)}</div>` : '—'}</span></li>
+        <li class="meta-item"><span class="meta-label">Customer service</span><span class="meta-value">${esc(TEAM[accountOwner(c.id)])}<div class="fw-normal text-body-secondary">gets their threads and reminders</div></span></li>
         <li class="meta-item"><span class="meta-label">Onboarding</span><span class="meta-value">${c.onboarded ? 'Complete' : 'In progress'}</span></li>
+        <li class="meta-item"><span class="meta-label">Need-by dates</span><span class="meta-value">${c.datesConfirmed ? `Confirmed ${fmt(c.datesConfirmed.at)}<div class="fw-normal text-body-secondary">by ${esc(c.datesConfirmed.by)}${datesFresh(c) ? '' : ', before the last status went out'}</div>` : sb('pending', 'never confirmed')}</span></li>
         <li class="meta-item"><span class="meta-label">Lead times in portal</span><span class="meta-value">${c.showLeadTimes ? 'Visible' : 'Hidden'} <a href="#customer-${c.id}" onclick="act.toggleLead('${c.id}')" class="fw-normal">change</a></span></li>
         <li class="meta-item"><span class="meta-label">Open order status</span><span class="meta-value">Every ${C.standingEmailDays} days <a href="#customer-${c.id}" onclick="event.preventDefault();act.exportPreview('${c.id}')" class="fw-normal">preview</a><div class="fw-normal text-body-secondary">${c.statusSent ? `last sent ${fmt(c.statusSent)}${statusDue(c) ? ', due now' : ''}` : sb('danger', 'never sent')}</div></span></li>
         <li class="meta-item"><span class="meta-label">PO completeness</span><span class="meta-value mono">${c.completeness}%</span></li>
@@ -1735,16 +1919,20 @@ const CHAT_TABS = [['inbox','My inbox'],['open','Open'],['awaiting','Awaiting re
 const CHAT_DESC = { get inbox() { return `Threads assigned to ${TEAM[ME]} that are not closed. Your work list.`; }, open:'The other party spoke last. Draft a reply gives you a start from the order and the change request; nothing is pre-filled.', awaiting:'We replied last. Waiting on the customer or vendor; reminders go out on the cadence in Constraints.', closed:'Resolved. A new message from them reopens the thread automatically.' };
 const threadStatusBadge = t => ({ open: sb('pending', 'Open'), awaiting: sb('info', 'Awaiting reply'), closed: sb('inactive', 'Closed') }[t.status]);
 const initials = n => n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+/* Who sent one of ours: the person named on it, or whoever holds the thread. Everyone sees who answered (Nov 9). */
+const usWho = (t, m) => m[4] && /automatic|reminder/i.test(m[4]) ? m[4] : m[4] ? m[4].split(' · ')[0] : TEAM[t.assignee] || 'Surface Edge';
 function threadListItem(t, selected) {
   const last = t.msgs[t.msgs.length - 1]; const co = t.company ? company(t.company) : null; const ct = t.contact ? contact(t.contact) : null;
   const who = ct ? ct.name : (t.id === 'T5' ? 'orders@apexbuildgroup.com' : 'Unknown');
-  return `<a class="thread-item ${selected ? 'active' : ''}" href="#chat-${t.id}"><div class="avatar ${co ? (co.roles ? 'vendor' : 'customer') : ''}">${initials(who)}</div><div class="minw0 flex-grow-1"><div class="subj">${esc(t.subject)}${t.unread ? '<span class="unread"></span>' : ''}</div><div class="prev">${esc(who)}${co ? ' · ' + esc(co.name) : ''}</div><div class="prev">${last[0] === 'us' ? 'You: ' : last[0] === 'system' ? 'System: ' : ''}${esc(last[2].slice(0, 90))}</div></div><div class="meta">${esc(last[1].slice(5, 10).replace('-', '/'))}<div>${t.assignee ? esc(TEAM[t.assignee].split(' ')[0]) : '<span class="text-danger">unassigned</span>'}</div></div></a>`;
+  const spoke = [...t.msgs].reverse().find(m => m[0] !== 'system'), by = last[0] === 'us' ? (usWho(t, last) === TEAM[ME] ? 'You' : usWho(t, last).split(' ')[0]) + ': ' : last[0] === 'system' ? 'System: ' : '';
+  return `<a class="thread-item ${selected ? 'active' : ''}" href="#chat-${t.id}"><div class="avatar ${co ? (co.roles ? 'vendor' : 'customer') : ''}">${initials(who)}</div><div class="minw0 flex-grow-1"><div class="subj">${esc(t.subject)}${t.unread ? '<span class="unread"></span>' : ''}</div><div class="prev">${esc(who)}${co ? ' · ' + esc(co.name) : ''}</div><div class="prev">${spoke ? srcIcon(msgSrc(spoke)) : ''}${by}${esc(last[2].slice(0, 90))}</div></div><div class="meta">${esc(last[1].slice(5, 10).replace('-', '/'))}<div>${t.assignee ? esc(TEAM[t.assignee].split(' ')[0]) : '<span class="text-danger">unassigned</span>'}</div></div></a>`;
 }
 function threadView(t) {
   const co = t.company ? company(t.company) : null; const ct = t.contact ? contact(t.contact) : null;
-  const links = [t.po ? `<a class="tag blue" href="#po-${t.po.slice(3)}" style="text-decoration:none"><i class="bi bi-file-earmark-text me-1"></i>${esc(po(t.po).job)}</a>` : '', t.co ? `<a class="tag amber" href="#changes" style="text-decoration:none"><i class="bi bi-arrow-left-right me-1"></i>${t.co} · ${esc(changes.find(c => c.id === t.co).type)}</a>` : '', ...(t.cos || []).map(id => { const x = changes.find(c => c.id === id); return `<a class="tag ${x.status === 'pending' ? 'amber' : 'green'}" href="#changes${x.status === 'pending' ? '' : '-' + x.status}" style="text-decoration:none"><i class="bi bi-arrow-left-right me-1"></i>${id} · ${esc(x.type)}${x.status === 'pending' ? '' : ' · ' + x.status}</a>`; }), co ? `<a class="tag" href="${companyLink(co)}" style="text-decoration:none"><i class="bi bi-${co.roles ? 'truck' : 'building'} me-1"></i>${esc(co.name)}</a>` : '<span class="tag red"><i class="bi bi-question-circle me-1"></i>No company match</span>', ct ? `<a class="tag" href="#contact-${ct.id}" style="text-decoration:none"><i class="bi bi-person me-1"></i>${esc(ct.name)}</a>` : ''].filter(Boolean).join('');
-  const msgs = t.msgs.map(m => { const [side, at, body, atts, label] = m; const who = side === 'us' ? (label || TEAM[t.assignee] || 'Surface Edge') : side === 'system' ? 'System' : (ct ? ct.name : 'Sender');
-    return `<div class="msg ${side}"><div class="who">${side === 'system' ? '<i class="bi bi-robot me-1"></i>' : ''}${esc(who)} · ${esc(at)}</div><div class="bubble">${esc(body)}</div>${atts ? atts.map(a => `<span class="att"><i class="bi bi-paperclip"></i>${esc(a)}</span>`).join('') : ''}</div>`; }).join('');
+  const orders = t.pos || (t.po ? [t.po] : []);
+  const links = [...orders.map(id => `<a class="tag blue" href="#po-${id.slice(3)}" style="text-decoration:none"><i class="bi bi-file-earmark-text me-1"></i>${esc(po(id).job)}</a>`), t.co ? `<a class="tag amber" href="#changes" style="text-decoration:none"><i class="bi bi-arrow-left-right me-1"></i>${t.co} · ${esc(changes.find(c => c.id === t.co).type)}</a>` : '', ...(t.cos || []).map(id => { const x = changes.find(c => c.id === id); return `<a class="tag ${x.status === 'pending' ? 'amber' : 'green'}" href="#changes${x.status === 'pending' ? '' : '-' + x.status}" style="text-decoration:none"><i class="bi bi-arrow-left-right me-1"></i>${id} · ${esc(x.type)}${x.status === 'pending' ? '' : ' · ' + x.status}</a>`; }), co ? `<a class="tag" href="${companyLink(co)}" style="text-decoration:none"><i class="bi bi-${co.roles ? 'truck' : 'building'} me-1"></i>${esc(co.name)}</a>` : '<span class="tag red"><i class="bi bi-question-circle me-1"></i>No company match</span>', ct ? `<a class="tag" href="#contact-${ct.id}" style="text-decoration:none"><i class="bi bi-person me-1"></i>${esc(ct.name)}</a>` : ''].filter(Boolean).join('');
+  const msgs = t.msgs.map(m => { const [side, at, body, atts] = m; const who = side === 'us' ? usWho(t, m) + (m[4] && m[4].includes(' · ') ? ' · ' + m[4].split(' · ').slice(1).join(' · ') : '') : side === 'system' ? 'System' : (ct ? ct.name : 'Sender'), src = msgSrc(m);
+    return `<div class="msg ${side}"><div class="who">${side === 'system' ? '<i class="bi bi-robot me-1"></i>' : ''}${esc(who)} · ${esc(at)}</div><div class="bubble">${esc(body)}</div>${atts ? atts.map(a => `<span class="att"><i class="bi bi-paperclip"></i>${esc(a)}</span>`).join('') : ''}${src ? `<div class="via">${srcLine(src)}</div>` : ''}</div>`; }).join('');
   return `<div class="detail-card"><div class="thread-head"><div class="minw0"><h3>${esc(t.subject)}</h3><div class="tag-list">${links}</div></div>
     <div class="d-flex gap-2 align-items-center flex-wrap">${threadStatusBadge(t)}<select class="form-select form-select-sm" style="width:auto" id="assign-${t.id}" onchange="act.assign('${t.id}', this.value)" aria-label="Assignee"><option value="">Unassigned</option>${Object.entries(TEAM).map(([k, v]) => `<option value="${k}" ${t.assignee === k ? 'selected' : ''}>${v}${k === ME ? ' (me)' : ''}</option>`).join('')}</select>${t.status === 'closed' ? `<button class="btn btn-sm btn-outline-secondary" onclick="act.threadStatus('${t.id}','open')"><i class="bi bi-arrow-counterclockwise me-1"></i>Reopen</button>` : `<button class="btn btn-sm btn-outline-secondary" onclick="act.threadStatus('${t.id}','closed')"><i class="bi bi-check2 me-1"></i>Close</button>`}</div></div>
     <div class="msgs">${msgs}</div>
@@ -1755,7 +1943,8 @@ function composer(t, ct) {
   const sources = [t.po ? po(t.po).job : null, t.co ? t.co : null, ...(t.cos || []), 'this thread'].filter(Boolean).join(', ');
   return `<div class="composer ${drafted ? 'drafted' : ''}">
     ${drafted ? `<div class="draft-note"><i class="bi bi-magic"></i><span><b>Draft</b> from ${esc(sources)}. Edit anything, then send. Nothing goes out until you click.</span></div>` : ''}
-    <textarea class="form-control" id="reply-${t.id}" placeholder="Reply to ${ct ? esc(ct.name) : 'the sender'}… Sent as email; they can also answer in the portal.">${drafted ? esc(t.draft) : ''}</textarea>
+    <textarea class="form-control" id="reply-${t.id}" placeholder="Reply to ${ct ? esc(ct.name) : 'the sender'}…">${drafted ? esc(t.draft) : ''}</textarea>
+    <div class="item-sub"><i class="bi bi-envelope me-1"></i>Goes out as email from <span class="mono">${sendAs(ME)}</span> with your signature. Their reply comes back to this thread, whoever is at their desk.</div>
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap"><div class="d-flex gap-2 flex-wrap">
       <button class="btn btn-sm btn-outline-secondary" onclick="act.stub('<b>Prototype.</b> A change request form, pre-filled from this thread, would open here.')"><i class="bi bi-arrow-left-right me-1"></i>Create change request</button>
       ${drafted ? `<button class="btn btn-sm btn-outline-secondary" onclick="act.discardDraft('${t.id}')"><i class="bi bi-x-lg me-1"></i>Discard draft</button>` : t.status === 'open' ? `<button class="btn btn-sm btn-outline-secondary" onclick="act.draftReply('${t.id}')" title="A start from the order, the change request and this thread"><i class="bi bi-magic me-1"></i>Draft a reply</button>` : ''}
@@ -1768,9 +1957,9 @@ function viewChats(tab, selectedId) {
   if (sel && sel.unread && selectedId) sel.unread = false;
   const count = k => threadsFor(k).length;
   const ds = draftStats, used = ds.sentAsIs + ds.edited + ds.discarded;
-  const head = pageHeader('Chats', 'Customer and vendor emails, grouped into threads you can answer here.', `<span class="item-sub me-2 d-none d-lg-inline" title="Whether the drafting button earns its place: how often it is clicked and what happens to the draft">Draft a reply: ${ds.requested} clicks since ${fmt(ds.since)} · ${ds.sentAsIs} sent as written · ${ds.edited} edited · ${ds.discarded} discarded${ds.requested > used ? ` · ${ds.requested - used} open` : ''}</span><button class="btn btn-primary btn-sm" onclick="act.stub('<b>Prototype.</b> A new message form would open here.')"><i class="bi bi-pencil-square me-1"></i> New message</button>`) +
+  const head = pageHeader('Chats', 'Customer and vendor emails, and messages from customer order pages, in threads the whole team can see and answer.', `<span class="item-sub me-2 d-none d-lg-inline" title="Whether the drafting button earns its place: how often it is clicked and what happens to the draft">Draft a reply: ${ds.requested} clicks since ${fmt(ds.since)} · ${ds.sentAsIs} sent as written · ${ds.edited} edited · ${ds.discarded} discarded${ds.requested > used ? ` · ${ds.requested - used} open` : ''}</span><button class="btn btn-primary btn-sm" onclick="act.stub('<b>Prototype.</b> A new message form would open here.')"><i class="bi bi-pencil-square me-1"></i> New message</button>`) +
   pageNav(`<ul class="nav nav-tabs">${CHAT_TABS.map(x => `<li class="nav-item"><a class="nav-link ${tab===x[0]?'active':''}" href="#chats-${x[0]}">${x[1]} ${x[0] === 'closed' ? '' : `<span class="badge bg-${x[0]==='open'?'warning':x[0]==='awaiting'?'primary':'secondary'} bg-opacity-10 text-${x[0]==='open'?'warning':x[0]==='awaiting'?'primary':'secondary'}">${count(x[0])}</span>`}</a></li>`).join('')}</ul>`, searchBox('Search threads…') + filterTool('chatFilter', [['all','Everyone'],['me','Assigned to me'],['unassigned','Unassigned']]) + sortTool('chatSort', [['newest','Newest first'],['oldest','Oldest first']])) +
-  tabDesc(CHAT_DESC[tab]);
+  tabDesc(CHAT_DESC[tab] + ' The icon on each message says whether it came in as an email or as a message from a customer order page; hover for the route.');
   return head + `
   <div class="chat-layout grow"><div class="detail-card"><ul class="thread-list">${list.length ? list.map(t => threadListItem(t, sel && t.id === sel.id)).join('') : '<li class="empty">No threads here.</li>'}</ul>${tableFooter(list.length, 'threads')}</div>
   ${sel ? threadView(sel) : '<div class="detail-card"><div class="empty">Select a thread.</div></div>'}</div>`;
@@ -1821,70 +2010,146 @@ function viewSettings() {
   </div>`;
 }
 
+/* ---------- views: email setup ----------
+   The team keeps Outlook: outbound mail is copied in by an auto-CC rule, the old shared address forwards in, and a reply sent
+   from the hub leaves as that person's own hub address. Dates are sample values. */
+const AUTO_CC = { marlene:{ since:'2026-10-12', last:'2026-10-26 08:31' }, jewel:{ since:'2026-10-13', last:'2026-10-23 16:20' }, taylor:{ since:'2026-10-12', last:'2026-10-26 07:58' }, ryan:{ since:'2026-10-12', last:'2026-10-26 06:10' }, melissa:{ since:'2026-10-14', last:'2026-10-24 11:42' }, alan:null };
+const stampText = at => { const [dt, tm] = at.split(' '); return `${dt === iso(TODAY) ? 'today' : fmt(dt)}${tm ? ' ' + tm : ''}`; };
+function viewEmail() {
+  const by = k => intake.filter(i => String(i.via).split(':')[0] === k), res = k => intake.filter(i => i.result === k);
+  const seen = list => `<span class="mono">${list.length}</span> this week${list.length ? ` · last ${stampText(list.map(i => i.received).sort().slice(-1)[0])}` : ''}`;
+  const off = Object.keys(TEAM).filter(k => !AUTO_CC[k]);
+  const way = (n, icon, title, how, list, state) => `<li class="action-item"><span class="stripe ${state ? 'warn' : 'good'}"></span><div class="flex-grow-1 minw0"><div class="action-text"><i class="bi bi-${icon} me-2 text-body-secondary"></i>${n}. ${title}</div><div class="action-sub">${how}</div></div><div class="action-btns flex-column align-items-end">${state ? sb('pending', state) : sb('active', 'Working')}<span class="item-sub">${seen(list)}</span></div></li>`;
+  const rule = (title, how, n, link) => actionItem('muted', title, how, `<span class="item-sub text-end"><span class="mono">${n}</span> this week${link ? `<div>${link}</div>` : ''}</span>`);
+  return pageHeader('Email setup', 'How mail reaches the hub and how replies leave it. Nothing here is connected to the Wanke mail server.') +
+  `<div class="stack">
+  ${detailCard("The hub's own address", 'working name; the domain is chosen but not bought yet', `<ul class="meta-list">
+    <li class="meta-item"><span class="meta-label">Address</span><span class="meta-value mono">${HUB.address}</span></li>
+    <li class="meta-item"><span class="meta-label">Domain</span><span class="meta-value mono">${HUB.domain}</span></li>
+    <li class="meta-item"><span class="meta-label">Customer order pages</span><span class="meta-value"><span class="mono">${pageUrl('tcc')}</span><div class="fw-normal text-body-secondary">one link per customer, the same every week</div></span></li></ul>`)}
+  <div class="detail-card"><div class="detail-card-header"><h3>Four ways mail gets in</h3><span class="card-note">each one shows on the message as an envelope; hover for the route</span></div><ul class="action-list">
+    ${way(1, 'envelope', 'Written to the hub address', `Customers and vendors write or reply to <span class="mono">${HUB.address}</span>. Everything the hub sends carries it, so a reply comes straight back.`, by('direct'))}
+    ${way(2, 'people', "Copied in from the team's Outlook", `Each person's Outlook copies the hub on what they send, so a reply written in Outlook still lands in the thread under their name.<div class="cc-grid">${Object.keys(TEAM).map(k => `<div><b>${esc(TEAM[k])}</b><span class="item-sub">${AUTO_CC[k] ? `on since ${fmt(AUTO_CC[k].since)} · last copy ${stampText(AUTO_CC[k].last)}` : '<span class="text-danger">not set up</span>'}</span></div>`).join('')}</div>`, by('cc'), off.length ? `${off.length} not set up` : null)}
+    ${way(3, 'arrow-return-right', `Forwarded from ${HUB.legacy}`, 'The shared address customers already have forwards everything it receives. Nobody has to change who they write to.', by('legacy'))}
+    ${way(4, 'forward', 'Forwarded by hand', 'When a customer writes to one person and leaves the hub off, that person forwards it. The hub files it under the customer who wrote it, not the person who forwarded it.', by('fwd'))}
+  </ul><div class="detail-card-footer">${off.length ? `Without auto-CC, what ${off.map(k => esc(TEAM[k])).join(' and ')} ${off.length === 1 ? 'sends' : 'send'} a customer from Outlook is not captured until it is forwarded.` : 'Everyone on the team is copied in.'}</div></div>
+  <div class="detail-card"><div class="detail-card-header"><h3>Replies sent from the hub</h3><span class="card-note">an email to the customer, from an address they can answer</span></div><div class="table-responsive"><table class="table"><thead><tr><th>Person</th><th>Sends as</th><th>Signed</th></tr></thead><tbody>
+    ${Object.keys(TEAM).map(k => `<tr><td class="item-name">${esc(TEAM[k])}<div class="item-sub">${TEAM_ROLE[k]}</div></td><td class="mono">${sendAs(k)}</td><td>${esc(TEAM[k])}, Surface Edge</td></tr>`).join('')}
+  </tbody></table></div><div class="detail-card-footer">The customer never sees a personal address, so their reply comes back here and whoever is at their desk can pick it up.</div></div>
+  <div class="detail-card"><div class="detail-card-header"><h3>What the hub does with each email</h3><span class="card-note">before anyone reads it</span></div><ul class="action-list">
+    ${rule('A copy of our own email is filed as ours', 'It goes into the thread under the name of the person who sent it. No acknowledgement goes out.', res('filed').length, '<a href="#intake" onclick="T.intakeFilter=\'filed\'">In intake</a>')}
+    ${rule('The same email arriving twice is kept once', 'A customer who writes to both addresses, or a reply-all that also comes back by auto-CC, makes one message in the thread.', res('dup').length, '<a href="#intake" onclick="T.intakeFilter=\'dup\'">In intake</a>')}
+    ${rule('A forward is filed under whoever wrote it', 'The customer is the author. Who forwarded it, and when, stays on the message.', by('fwd').length)}
+    ${rule('Mail that matches no customer, vendor or order is set aside', 'Auto-CC catches everything a person sends. What is not about an order never reaches a thread, and nothing internal is ever shown to a customer.', res('ignored').length, '<a href="#intake" onclick="T.intakeFilter=\'ignored\'">In intake</a>')}
+  </ul></div>
+  <div class="detail-card"><div class="detail-card-header"><h3>Two settings to check with IT</h3><span class="card-note">the only things needed on the Wanke side</span></div><ul class="action-list">
+    ${actionItem('warn', `Forwarding from ${HUB.legacy} to an outside address`, 'Microsoft 365 can block automatic forwarding to outside addresses until an administrator allows it for that mailbox.', sb('pending', 'To confirm'))}
+    ${actionItem('warn', 'The auto-CC rule in the Outlook the team uses', 'Classic Outlook has a rule for copying sent mail. The new Outlook and Outlook on the web may need it set on the mail server instead.', sb('pending', 'To confirm'))}
+  </ul></div>
+  </div>`;
+}
+
 /* ---------- views: portal ---------- */
+/* Phase one for customers (Nov 9): they see every shipment and can ask; nothing is edited in place, no date is blocked, and
+   nothing internal shows. One link, always current, with the same rows as the open order status email. */
 function portalShell(body) {
   const c = cust(portalCustomer);
   return `<header class="portal-topbar"><div class="d-flex align-items-center gap-2"><div class="logo-icon" style="width:32px;height:32px;background:linear-gradient(135deg,#818cf8,#6366f1);border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px">SE</div><div><div style="font-weight:600;line-height:1.1">Surface Edge</div><div class="item-sub">Your orders</div></div></div>
     <div class="topbar-right">${themeButton()}<label class="item-sub me-1 d-none d-sm-inline" for="portal-cust">Preview as</label><select class="form-select form-select-sm" id="portal-cust" style="width:auto" onchange="act.portalCustomer(this.value)">${customers.map(x => `<option value="${x.id}" ${x.id===portalCustomer?'selected':''}>${esc(x.name)}</option>`).join('')}</select><a class="btn btn-outline-secondary btn-sm" href="${href('today')}" title="Back to back office"><i class="bi bi-box-arrow-left"></i></a></div></header>
-  <div class="page-content"><div class="portal-wrap">
-    <div class="page-header"><div><div class="item-sub text-uppercase" style="letter-spacing:.5px;font-weight:600">Signed in via email link</div><h1>${esc(c.name)}</h1><div class="page-subtitle">${esc(c.contact)} · ${esc(c.email)}</div></div></div>
-    ${body}
-  </div></div>`;
+  <div class="page-content"><div class="portal-wrap">${body}</div></div>`;
 }
-/* What the customer sees for each checklist item they owe: [why, button, what the button would open]. */
+/* What a customer is told about each shipment. None of the team's flags: no place-by, no overdue milestones, no "at risk". */
+function portalStatus(s) {
+  if (isDelivered(s)) return { k:'good', t:'Delivered' };
+  if (!s.placedAt) {
+    if (!s.needBy && !s.asap) return { k:'warn', t:'Need-by date needed' };
+    if (/missing/i.test(s.dest) && !addrPending(s)) return { k:'warn', t:'Ship-to address needed' };
+    return { k:'muted', t:'In queue' };
+  }
+  if (s.type !== 'container') return { k:'info', t:['Being picked', 'Picked', 'On the truck'][s.stage] || 'On the truck' };
+  return { k:'info', t:['In production', 'Production finished', 'On the water', 'At the US port', 'Cleared, on its way to you', `At ${s.via ? vendor(s.via).name : 'the warehouse'}`][s.stage] || 'On its way to you' };
+}
+const addrPending = s => changes.some(x => x.status === 'pending' && x.po === s.po && !!x.setDest);
+const destCell = s => /missing/i.test(s.dest) ? (addrPending(s) ? 'Address under review' : 'Address needed') : esc(s.dest);
+const pendingDate = s => changes.find(x => x.ship === s.id && x.status === 'pending' && coDated(x));
+const requested = s => { const co = pendingDate(s); return co ? `<span class="req"><i class="bi bi-hourglass-split me-1"></i>Requested ${esc(co.to)} · under review</span>` : ''; };
+const needCell = s => s.asap ? '<span class="mono">ASAP</span>' : s.needBy ? `<span class="mono">${fmt(s.needBy)}</span>` : '<span class="tag amber">Needed</span>';
+/* What we still need from the customer, in their words. Items the team owes (credit, the preliminary notice) never show. */
 const PORTAL_GATE = {
-  account: ['Required before your first order can be placed.', 'Open form', 'the new account package would open here.'],
-  ack: ['Review and sign the order acknowledgement we sent. We place the order with the factory once it is signed.', 'Review and sign', 'the acknowledgement would open here for signature.'],
-  delivery: ['Who should the driver call to schedule each delivery?', 'Add contact', 'a delivery contact form would open here.'],
+  package: 'Required before your first order can be placed. We emailed the form; tell us here if you need it again.',
+  deposit: 'A deposit is due before we can place this order. We emailed the details.',
+  ack: 'Review and sign the order acknowledgement we emailed. We place the order with the factory once it is signed.',
+  delivery: 'Who should the driver call to schedule each delivery? A name and a phone number.',
 };
+function portalNeeds(c) {
+  const out = [];
+  pos.filter(p => p.customer === c.id && p.lane !== 'complete').forEach(p => {
+    const sh = shipsOf(p.id), review = test => !!changes.find(x => x.status === 'pending' && x.po === p.id && test(x));
+    sh.filter(s => !s.needBy && !s.asap).forEach(s => out.push({ key:`date|${s.id}`, p, title:`Need-by date for ${s.name}`, why:`${sqft(s.sqft)}. We cannot place it with the factory without a date. Allow about ${Math.ceil(totalDays(s) / 7)} weeks from the day we place it. If you do not know yet, tell us what you do know.`, review: review(x => x.ship === s.id) }));
+    const noAddr = sh.filter(s => /missing/i.test(s.dest));
+    if (noAddr.length) out.push({ key:`addr|${p.id}`, p, title:'Ship-to address', why:`Where should ${noAddr.length === sh.length ? 'this order' : noAddr.map(s => s.name).join(' and ')} be delivered?`, review: review(x => !!x.setDest) });
+    p.gate.filter(g => g[3] === 'pending' && g[2] === 'Customer' && !(g[0] === 'ack' && !p.ack.sent)).forEach(g => out.push({ key:`gate|${p.id}|${g[0]}`, p, title:g[1], why:PORTAL_GATE[g[0]] || 'We need this before the order can be placed.', review: review(x => x.setGate === g[0]) }));
+  });
+  return out;
+}
+/* The one form. Free text, and a date where a date is the question. Sending it never changes the order. */
+function prForm(key, o = {}) {
+  if (pr.sent[key]) return `<div class="pr-done"><i class="bi bi-check-circle-fill"></i><div><b>Received. It is under review.</b> We will get back to you by email. A request can be approved, adjusted or declined, and your confirmed dates stay as shown until then.</div><button class="btn btn-link btn-sm p-0 text-nowrap" onclick="act.prOpen('${key}')">Send another</button></div>`;
+  return `<div class="pr-form">
+    ${o.ships ? `<div class="row g-2"><div class="col-sm-7"><label class="form-label" for="pr-ship">About</label><select class="form-select form-select-sm" id="pr-ship"><option value="">The whole order</option>${o.ships.map(s => `<option value="${s.id}">${esc(s.name)}${s.needBy && !s.asap ? `, need-by ${fmt(s.needBy)}` : ''}</option>`).join('')}</select></div><div class="col-sm-5"><label class="form-label" for="pr-date">New need-by date <span class="text-body-secondary fw-normal">(if that is the change)</span></label>${dateInput('pr-date')}</div></div>` : ''}
+    ${o.date ? `<div><label class="form-label" for="pr-date">Need-by date</label>${dateInput('pr-date')}</div>` : ''}
+    <div><label class="form-label ${o.label ? '' : 'visually-hidden'}" for="pr-text">${o.label || 'Your message'}</label><textarea class="form-control" id="pr-text" rows="3" placeholder="${esc(o.placeholder || 'Ask a question, or tell us what needs to change and why.')}"></textarea></div>
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap"><span class="item-sub">A person reviews every request. It can be approved, adjusted or declined, and we reply by email.</span><button class="btn btn-primary btn-sm" onclick="act.prSend('${key}')"><i class="bi bi-send me-1"></i>Send for review</button></div></div>`;
+}
 function viewPortal() {
   const c = cust(portalCustomer); const cp = pos.filter(p => p.customer === c.id);
-  const active = cp.filter(p => p.lane === 'production'), queued = cp.filter(p => p.lane === 'queue'), completed = cp.filter(p => p.lane === 'complete');
-  const needs = [];
-  cp.forEach(p => { shipsOf(p.id).filter(s => !s.needBy && !changes.some(x => x.ship === s.id && x.status === 'pending')).forEach(s => needs.push({ p, s, kind:'date' })); p.gate.filter(g => g[3]==='pending' && g[2]==='Customer').forEach(g => needs.push({ p, g, kind:'gate' })); shipsOf(p.id).filter(s => /missing/i.test(s.dest)).slice(0,1).forEach(s => needs.push({ p, s, kind:'address' })); });
-  const pendingCOs = changes.filter(x => x.status === 'pending' && (x.po ? po(x.po).customer : x.target) === c.id);
+  const open = ['production', 'queue'].flatMap(l => cp.filter(p => p.lane === l)), completed = cp.filter(p => p.lane === 'complete');
+  const needs = portalNeeds(c), owed = needs.filter(n => !n.review), live = openShipsOf(c.id), conf = c.datesConfirmed, fresh = datesFresh(c);
+  const needRow = n => n.review ? actionItem('info', esc(n.title), 'You answered. It is under review, and we will reply by email.', sb('info', 'Under review'))
+    : actionItem('warn', esc(n.title), esc(n.why) + (pr.key === n.key || pr.sent[n.key] ? prForm(n.key, { date: n.key.startsWith('date'), label: n.key.startsWith('date') ? 'Anything we should know' : 'Your answer', placeholder: n.key.startsWith('date') ? 'Optional. For example: the second building starts six weeks after the first.' : n.key.startsWith('addr') ? 'Street, city, state and ZIP.' : 'Type your answer.' }) : ''), pr.key === n.key || pr.sent[n.key] ? '' : `<button class="btn btn-sm btn-primary" onclick="act.prOpen('${n.key}')">Answer</button>`);
+  const needList = open.filter(p => needs.some(n => n.p === p)).map(p => `<li class="list-head"><span><a href="#portal-po-${p.id.slice(3)}" class="text-decoration-none"><b>${esc(p.job)}</b></a> <span class="count mono">${esc(p.custPO ? 'PO ' + p.custPO : p.id)}</span></span></li>${needs.filter(n => n.p === p).map(needRow).join('')}`).join('');
+  const row = s => { const st = portalStatus(s); return `<tr><td class="item-name">${esc(s.name)}</td><td class="num">${s.sqft.toLocaleString()}</td><td>${/missing/i.test(s.dest) ? `<span class="text-body-secondary">${destCell(s)}</span>` : destCell(s)}</td><td>${pill(st)}</td><td>${needCell(s)}${requested(s)}</td><td class="mono">${isDelivered(s) ? fmt(eta(s)) : c.showLeadTimes && (s.placedAt || s.needBy) ? 'est. ' + fmt(eta(s)) : '<span class="text-body-secondary">—</span>'}</td></tr>`; };
+  const group = p => `<tr class="grp"><td colspan="6"><div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><span><a href="#portal-po-${p.id.slice(3)}"><b>${esc(p.job)}</b></a> <span class="item-sub">${esc(p.custPO ? 'PO ' + p.custPO : p.id)} · ${esc(p.site)} · ${sqft(p.sqft)}</span></span><a class="item-sub text-nowrap" href="#portal-po-${p.id.slice(3)}" title="Milestones, questions and change requests">Open order <i class="bi bi-arrow-right-short"></i></a></div></td></tr>${shipsOf(p.id).map(row).join('')}`;
   return portalShell(`
-    <div class="stat-cards">${statCard('Orders in production', active.length, 'box-seam', 'blue')}${statCard('Orders in queue', queued.length, 'hourglass-split', 'gray')}${statCard('Things we need from you', needs.length, 'clipboard-check', needs.length ? 'amber' : 'green')}${statCard('Changes awaiting our confirmation', pendingCOs.length, 'arrow-left-right', 'blue')}</div>
+    <div class="page-header"><div><div class="item-sub text-uppercase" style="letter-spacing:.5px;font-weight:600">Signed in via email link</div><h1>${esc(c.name)}</h1><div class="page-subtitle">${esc(c.contact)} · ${esc(c.email)}</div></div>
+      <div class="page-header-actions"><button class="btn btn-outline-secondary btn-sm" onclick="act.exportDownload('${c.id}', 'customer')" ${live.length ? '' : 'disabled'}><i class="bi bi-file-earmark-spreadsheet me-1"></i> Download as a spreadsheet</button></div></div>
+    ${live.length ? `<div class="status-banner ${fresh ? 'active' : 'info'}"><i class="bi bi-calendar-check"></i><span style="flex:1 1 320px;min-width:0">${fresh ? `<strong>Need-by dates confirmed ${fmt(conf.at)}</strong> by ${esc(conf.by)}. Thank you. If one moves, open that order and send a change request.` : `<strong>Are these need-by dates still right?</strong> ${live.length} open shipment${live.length === 1 ? '' : 's'}. ${conf ? `Last confirmed ${fmt(conf.at)} by ${esc(conf.by)}.` : 'Not confirmed yet.'} If one has moved, open that order and send a change request.`}</span>${fresh ? '' : `<button class="btn btn-sm btn-primary" onclick="act.prConfirm()"><i class="bi bi-check-lg me-1"></i>These dates are still good</button>`}</div>` : ''}
     <div class="stack">
-    <div class="detail-card"><div class="detail-card-header"><h3>What we need from you</h3><span class="card-note">Orders in queue cannot be placed with the factory until these are in</span></div>
-      <ul class="action-list">${needs.length ? needs.map(n => n.kind === 'date'
-        ? actionItem('warn', `Need-by date for ${esc(n.s.name)} · ${esc(n.p.job)}`, `${sqft(n.s.sqft)}. Allow at least ${Math.ceil(totalDays(n.s)/7)} weeks from the date we place it. If you do not know yet, leave it and we keep it in your queue.`, `<div class="input-group input-group-sm" style="width:auto">${dateInput('nb-'+n.s.id)}<button class="btn btn-primary" onclick="act.setNeedBy('${n.s.id}', document.getElementById('nb-${n.s.id}').value)">Set date</button></div>`)
-        : n.kind === 'gate' ? (pg => actionItem('warn', `${esc(n.g[1])} · ${esc(n.p.job)}`, pg[0], `<button class="btn btn-sm btn-primary" onclick="act.stub('<b>Form opened.</b> (Prototype: ${pg[2]})')">${pg[1]}</button>`))(PORTAL_GATE[n.g[0]] || PORTAL_GATE.account)
-        : actionItem('warn', `Ship-to address · ${esc(n.p.job)}`, `Where should ${esc(n.s.name)} be delivered?`, `<button class="btn btn-sm btn-primary" onclick="act.stub('<b>Address form opened.</b> (Prototype.)')">Add address</button>`)).join('')
-      : '<li class="empty"><div class="status-banner active mb-0"><i class="bi bi-check-circle-fill"></i> Nothing outstanding. We have what we need to keep your orders moving.</div></li>'}</ul></div>
-    <div class="detail-card"><div class="detail-card-header"><h3>In production</h3></div><ul class="action-list">${active.length ? active.map(portalPORow).join('') : '<li class="empty">No orders in production.</li>'}</ul></div>
-    <div class="detail-card"><div class="detail-card-header"><h3>In queue</h3><span class="card-note">captured, waiting on dates or paperwork</span></div><ul class="action-list">${queued.length ? queued.map(portalPORow).join('') : '<li class="empty">Nothing in queue.</li>'}</ul></div>
-    ${completed.length ? `<div class="detail-card"><div class="detail-card-header"><h3>Completed</h3><span class="card-note">delivered and invoiced</span></div><ul class="action-list">${completed.map(portalPORow).join('')}</ul></div>` : ''}
-    <p class="item-sub">Something not right? Change the date or address on the order itself. We will confirm, and you will get an email either way. You do not need to reply to this page by email.</p>
+    <div class="detail-card"><div class="detail-card-header"><h3>What we need from you</h3><span class="card-note">${owed.length ? `${owed.length} open · we cannot place these orders until they are in` : needs.length ? 'all answered, under review' : ''}</span></div>
+      <ul class="action-list">${needs.length ? needList : '<li class="empty"><div class="status-banner active mb-0"><i class="bi bi-check-circle-fill"></i> Nothing outstanding. We have what we need to keep your orders moving.</div></li>'}</ul></div>
+    <div class="data-table-wrapper" style="min-height:0"><div class="detail-card-header"><h3>Open orders</h3><span class="card-note">${live.length} shipment${live.length === 1 ? '' : 's'} on ${open.length} order${open.length === 1 ? '' : 's'}${c.showLeadTimes ? '' : ' · estimated dates show once an order is placed'}</span></div>
+      <div class="table-responsive"><table class="table portal-table"><thead><tr><th>Shipment</th><th class="num">Sq ft</th><th>Deliver to</th><th>Status</th><th>Need-by</th><th>Est. delivery</th></tr></thead><tbody>${open.length ? open.map(group).join('') : '<tr><td colspan="6" class="empty">No open orders.</td></tr>'}</tbody></table></div></div>
+    ${completed.length ? `<div class="detail-card"><div class="detail-card-header"><h3>Completed</h3><span class="card-note">delivered and invoiced</span></div><ul class="action-list">${completed.map(p => actionItem('good', `<a href="#portal-po-${p.id.slice(3)}" class="text-decoration-none">${esc(p.job)}</a> <span class="mono text-body-secondary fw-normal">${esc(p.custPO ? 'PO ' + p.custPO : p.id)}</span>`, `${sqft(p.sqft)} · ${shipsOf(p.id).length} shipment${shipsOf(p.id).length === 1 ? '' : 's'} · last delivered ${fmtLong(completedOn(p))}`, '')).join('')}</ul></div>` : ''}
+    <p class="item-sub">This page is always current, at the same link every week: <span class="mono">${pageUrl(c.id)}</span>. To ask a question or request a change, open the order. We review every request and reply by email.</p>
     </div>`);
 }
-function portalPORow(p) {
-  const sh = shipsOf(p.id); const c = cust(p.customer); const h = poHealth(p);
-  return actionItem(h, `<a href="#portal-po-${p.id.slice(3)}" class="text-decoration-none">${esc(p.job)}</a> <span class="mono text-body-secondary fw-normal">${p.id}</span>`,
-    `${sqft(p.sqft)} · ${sh.length} shipments · ${sh.filter(isDelivered).length} delivered<div class="tag-list mt-1">${sh.map(s => `<span class="tag ${ {good:'green',warn:'amber',crit:'red',info:'blue',muted:'amber'}[health(s).k] }">${esc(s.name)}: ${s.needBy ? (isDelivered(s) ? 'delivered' : (c.showLeadTimes ? 'est. ' + fmt(eta(s)) : stageName(s).toLowerCase())) : 'need-by?'}</span>`).join('')}</div>`,
-    `<a class="btn btn-sm btn-outline-secondary" href="#portal-po-${p.id.slice(3)}">Details</a>`);
-}
+const crPlain = x => coDated(x) ? (/unknown/i.test(x.from) ? 'Need-by date' : 'Date change') : x.type;   // the team's words for a request are not the customer's
+const CR_SEEN = { pending:['info', 'Under review'], approved:['active', 'Approved'], modified:['pending', 'Adjusted · see our email'], rejected:['inactive', 'Declined · see our email'] };
 function viewPortalPO(id) {
   const p = po(id); if (!p) return portalShell('<div class="status-banner pending"><i class="bi bi-exclamation-circle"></i> Order not found.</div>');
   if (p.customer !== portalCustomer) portalCustomer = p.customer;
-  const c = cust(p.customer); const sh = shipsOf(id); const cos = changes.filter(x => x.po === id && x.status === 'pending');
+  const c = cust(p.customer); const sh = shipsOf(id); const mine = changes.filter(x => x.po === id && /^Customer/.test(x.by)); const cos = mine.filter(x => x.status === 'pending');
+  const owed = portalNeeds(c).filter(n => n.p === p && !n.review), key = `po|${p.id}`;
   return portalShell(`
-    <div class="page-header"><div class="page-header-left"><a class="back-btn" href="#portal" title="Back"><i class="bi bi-arrow-left"></i></a><div><h1 style="font-size:20px">${esc(p.job)}<span class="record-id">${p.id}</span></h1><div class="page-subtitle">${esc(p.site)} · ${sqft(p.sqft)} · ${esc(p.product)} · received ${fmtLong(p.received)}</div></div></div><div class="page-header-actions"><button class="btn btn-outline-secondary btn-sm" onclick="act.cwAbout('${p.id}')"><i class="bi bi-chat-dots me-1"></i> Ask about this order</button></div></div>
-    ${p.lane === 'queue' ? `<div class="status-banner pending"><i class="bi bi-hourglass-split"></i><span><strong>In queue.</strong> We have this order but cannot place it yet: ${queueReasons(p).join(' · ')}.</span></div>` : ''}
-    ${cos.length ? `<div class="status-banner info"><i class="bi bi-arrow-left-right"></i><span>${cos.map(x => `<strong>${esc(x.type)}</strong> on ${x.ship ? esc(ship(x.ship).name) : 'this order'} (${esc(x.from)} → ${esc(x.to)}) is with Surface Edge for confirmation.`).join('<br>')}</span></div>` : ''}
-    <div class="detail-card"><div class="detail-card-header"><h3>Shipments</h3>${c.showLeadTimes ? '' : '<span class="card-note">Dates shown once confirmed</span>'}</div><div class="detail-card-body stack" style="gap:12px">${sh.map(s => portalShipCard(s, c)).join('')}</div></div>`);
+    <div class="page-header"><div class="page-header-left"><a class="back-btn" href="#portal" title="Back"><i class="bi bi-arrow-left"></i></a><div><h1 style="font-size:20px">${esc(p.job)}<span class="record-id">${esc(p.custPO ? 'PO ' + p.custPO : p.id)}</span></h1><div class="page-subtitle">${esc(p.site)} · ${sqft(p.sqft)} · ${esc(p.product)} · received ${fmtLong(p.received)}</div></div></div><div class="page-header-actions"><button class="btn btn-outline-secondary btn-sm" onclick="document.getElementById('pr-box').scrollIntoView({behavior:'smooth',block:'center'});document.getElementById('pr-text')?.focus({preventScroll:true})"><i class="bi bi-chat-dots me-1"></i> Question or change request</button></div></div>
+    ${p.lane === 'queue' ? `<div class="status-banner pending"><i class="bi bi-hourglass-split"></i><span><strong>In queue.</strong> ${owed.length ? `We have this order and cannot place it yet. We still need: ${owed.map(n => esc(n.title.toLowerCase())).join(' · ')}. <a href="#portal">Answer on your orders page</a>.` : 'We have this order and are finishing the paperwork on our side before it goes to the factory.'}</span></div>` : ''}
+    ${cos.length ? `<div class="status-banner info"><i class="bi bi-hourglass-split"></i><span>${cos.map(x => `<strong>Under review:</strong> ${esc(crPlain(x).toLowerCase())}${x.ship ? ` on ${esc(ship(x.ship).name)}` : ''} (${esc(x.from)} → ${esc(x.to)}).`).join('<br>')}<br>Your confirmed dates stay as shown until we reply.</span></div>` : ''}
+    <div class="stack">
+    <div class="detail-card"><div class="detail-card-header"><h3>Shipments</h3>${c.showLeadTimes ? '' : '<span class="card-note">estimated dates show once the order is placed</span>'}</div><div class="detail-card-body stack" style="gap:12px">${sh.map(s => portalShipCard(s, c)).join('')}</div></div>
+    <div class="detail-card" id="pr-box"><div class="detail-card-header"><h3>Question or change request</h3><span class="card-note">about this order</span></div><div class="detail-card-body">${prForm(key, { ships: sh.filter(s => !isDelivered(s)) })}</div></div>
+    ${mine.length ? `<div class="detail-card"><div class="detail-card-header"><h3>Your requests on this order</h3><span class="card-note">${mine.length}</span></div><ul class="action-list">${mine.map(x => actionItem(x.status === 'pending' ? 'info' : 'muted', `${esc(crPlain(x))}${x.ship ? ` <span class="text-body-secondary fw-normal">· ${esc(ship(x.ship).name)}</span>` : ''}`, `<span class="mono">${esc(x.from)} → ${esc(x.to)}</span> · sent ${fmt(x.received)} · ${srcLabel(coSrc(x))}`, sb(...CR_SEEN[x.status]))).join('')}</ul></div>` : ''}
+    </div>`);
 }
 function portalShipCard(s, c) {
-  const h = health(s); const pendingCO = changes.find(x => x.ship === s.id && x.status === 'pending');
-  const shown = h.k === 'muted' ? {k:'warn', t:'Need-by date needed'} : ((h.k === 'info' || h.k === 'warn') && !s.placedAt ? {k:'info', t:'Queued'} : h);
+  const pb = placeBy(s);
   return `<div class="ship"><div class="ship-body">
-    <div class="minw0"><div class="d-flex align-items-center gap-2 flex-wrap mb-2"><h4 class="ship-name">${esc(s.name)}</h4>${pill(shown)}</div>
+    <div class="minw0"><div class="d-flex align-items-center gap-2 flex-wrap mb-2"><h4 class="ship-name">${esc(s.name)}</h4>${pill(portalStatus(s))}</div>
       <div class="detail-grid">
         <div class="detail-field"><div class="detail-label">Quantity</div><div class="detail-value mono">${sqft(s.sqft)}</div></div>
-        <div class="detail-field"><div class="detail-label">Deliver to</div><div class="detail-value">${esc(s.dest)}</div></div>
-        <div class="detail-field full-width"><div class="detail-label">Need-by</div><div class="detail-value d-flex align-items-center gap-2 flex-wrap">${s.asap ? '<span class="mono">ASAP</span>' : s.needBy ? `<span class="mono">${fmtLong(s.needBy)}</span>` : ''}${pendingCO ? sb('info', 'Pending: ' + pendingCO.to) : ''}${isDelivered(s) ? '' : `<div class="input-group input-group-sm" style="width:auto">${dateInput('pnb-'+s.id)}<button class="btn btn-outline-secondary" onclick="act.setNeedBy('${s.id}', document.getElementById('pnb-${s.id}').value)">${s.needBy ? 'Request change' : 'Set date'}</button></div>`}</div></div>
-        ${s.placedAt || !s.needBy ? '' : `<div class="detail-field"><div class="detail-label">Must be placed by</div><div class="detail-value mono">${fmtLong(placeBy(s))}</div></div>`}
-        ${(s.placedAt || s.needBy) && c.showLeadTimes ? `<div class="detail-field"><div class="detail-label">Est. delivery</div><div class="detail-value mono">${fmtLong(eta(s))}</div></div>` : ''}
+        <div class="detail-field"><div class="detail-label">Deliver to</div><div class="detail-value">${destCell(s)}</div></div>
+        <div class="detail-field"><div class="detail-label">Need-by</div><div class="detail-value">${s.asap ? '<span class="mono">ASAP</span>' : s.needBy ? `<span class="mono">${fmtLong(s.needBy)}</span>` : 'Not set yet'}${requested(s)}</div></div>
+        ${(s.placedAt || s.needBy) && c.showLeadTimes ? `<div class="detail-field"><div class="detail-label">${isDelivered(s) ? 'Delivered' : 'Est. delivery'}</div><div class="detail-value mono">${fmtLong(eta(s))}</div></div>` : ''}
+        ${!s.placedAt && s.needBy && !s.asap && pb >= TODAY ? `<div class="detail-field full-width"><div class="item-sub">To make that date we ${s.type === 'container' ? 'place this with the factory' : 'release this from the warehouse'} by ${fmtLong(pb)}.</div></div>` : ''}
       </div></div>
     <div class="minw0">${msList(s, !c.showLeadTimes)}</div>
   </div></div>`;
@@ -1943,14 +2208,19 @@ function navLink(n, sub = false) {
 }
 function renderSidebar() {
   const nav = document.getElementById('sidenav'); if (!nav) return;
-  nav.innerHTML = `<div class="nav-section-label">Main</div>` + NAV.map(n => {
+  /* Customer service works four places all day: the inbox, orders, change requests and customers (Nov 9). Those come first for
+     them; vendors and contacts stay one click away under More. Purchasing, operations and sales keep the full list. */
+  const daily = ['dashboard', 'chats', 'orders', 'changes', 'customers'], cs = TEAM_ROLE[ME] === 'Customer service';
+  const group = n => {
     if (!n.children) return navLink(n);
     const childActive = n.children.some(ch => ch.id === activeNav());
     const open = n.id in navOpen ? navOpen[n.id] : childActive;
     const al = !open && n.alert ? n.alert() : null;
     return `<div class="nav-group ${open ? 'open' : ''}" data-group="${n.id}"><button type="button" class="nav-link ${childActive && !open ? 'active' : ''}" aria-expanded="${open}" title="${open ? 'Collapse' : 'Expand'} ${n.label}" onclick="act.toggleNav('${n.id}')"><i class="bi bi-${open ? 'chevron-down' : n.icon}"></i><span>${n.label}</span>${navBadge(al)}</button><div class="nav-sub">${n.children.map(ch => navLink(ch, true)).join('')}</div></div>`;
-  }).join('');
-  document.getElementById('sidebottom').innerHTML = `<a href="${href('portal')}" class="nav-link"><i class="bi bi-person-badge"></i><span>Customer portal</span></a><a href="${href('settings')}" class="nav-link ${route === 'settings' ? 'active' : ''}"><i class="bi bi-gear"></i><span>Constraints</span></a>`;
+  };
+  const main = cs ? daily.map(id => NAV.find(n => n.id === id)) : NAV, more = cs ? NAV.filter(n => !daily.includes(n.id)) : [];
+  nav.innerHTML = `<div class="nav-section-label">${cs ? 'Every day' : 'Main'}</div>` + main.map(group).join('') + (more.length ? `<div class="nav-section-label">More</div>` + more.map(group).join('') : '');
+  document.getElementById('sidebottom').innerHTML = `<a href="${href('portal')}" class="nav-link"><i class="bi bi-person-badge"></i><span>Customer portal</span></a><a href="${href('email')}" class="nav-link ${route === 'email' ? 'active' : ''}"><i class="bi bi-envelope-at"></i><span>Email setup</span></a><a href="${href('settings')}" class="nav-link ${route === 'settings' ? 'active' : ''}"><i class="bi bi-gear"></i><span>Constraints</span></a>`;
 }
 function crumbs() {
   const items = [['Home', 'today']];
@@ -1982,20 +2252,25 @@ function crumbs() {
   else if (route === 'contacts') items.push(['Contacts', null]);
   else if (route.startsWith('contact-')) { const r = parseShow('contact-', contact, CONTACT_SHOW_TABS); const c = contact(r.id); items.push(['Contacts', 'contacts'], [c ? c.name : route, r.tab ? 'contact-' + r.id : null], ...(r.tab ? [[TAB_LABEL[r.tab], null]] : [])); }
   else if (route === 'settings') items.push(['Constraints', null]);
+  else if (route === 'email') items.push(['Email setup', null]);
   return items;
 }
 /* Views for each role. Pick a person from the user menu: To do opens on the actions that fall to them, with everyone's
    a filter away; a salesperson sees their open orders; operations gets the management overview. Purchasing places orders,
-   books containers, chases vendors and decides schedule changes. Customer service handles acknowledgements, reminders,
-   notices and changes to the customer record. Replies go to whoever the thread is assigned to, unassigned ones to operations. */
-const TEAM_ROLE = { ryan:'Purchasing', marlene:'Customer service', melissa:'Operations', alan:'Sales' };
-const VIEW_DESC = { Purchasing:'Orders to place, bookings to request, vendors to chase and change requests to decide.', 'Customer service':'Acknowledgements, reminders, notices and replies for customers.', Operations:'Everything the team has proposed today, who it falls to, and how the business is trending.', Sales:'Your open orders and what each one is waiting on.' };
+   books containers, chases vendors and decides schedule changes. Customer service handles acknowledgements, reminders and record
+   changes by account owner, and Taylor takes delivery notices on every account. Replies go to the thread's assignee, else operations. */
+const TEAM_ROLE = { marlene:'Customer service', jewel:'Customer service', taylor:'Customer service', ryan:'Purchasing', melissa:'Operations', alan:'Sales' };
+const TEAM_NOTE = { marlene:'TCC and the general business', jewel:'ILG', taylor:'deliveries on every account' };
+const VIEW_DESC = { Purchasing:'Orders to place, bookings to request, vendors to chase and change requests to decide.', 'Customer service':'What came in, what each order is waiting on, and what customers are waiting on from us.', Operations:'Everything the team has proposed today, who it falls to, and how the business is trending.', Sales:'Your open orders and what each one is waiting on.' };
 const firstName = k => TEAM[k].split(' ')[0];
 function actionOwner(a) {
   const kind = a.id.split('-')[0], co = changes.find(c => c.id === a.id);
-  if (co) return ['Customer', 'Contact'].includes(co.context) ? 'marlene' : 'ryan';
+  const m = /^po-(\d+)/.exec(a.link || ''), cm = /^customer-(.+)$/.exec(a.link || '');
+  const custId = co ? (co.po ? po(co.po).customer : cust(co.target) ? co.target : null) : m ? (po('PO-' + m[1]) || {}).customer : cm ? cm[1] : null;
+  if (co) return crKind(co) === 'info' && custId ? accountOwner(custId) : 'ryan';
   if (['place', 'book', 'overdue'].includes(kind)) return 'ryan';
-  if (['ack', 'acksign', 'remind', 'late', 'stop', 'status', 'unreach'].includes(kind)) return 'marlene';
+  if (['late', 'stop', 'unreach'].includes(kind)) return 'taylor';
+  if (['ack', 'acksign', 'remind', 'status'].includes(kind)) return accountOwner(custId);
   return (kind === 'draft' && thread(a.id.slice(6))?.assignee) || 'melissa';
 }
 const openAsRep = k => pos.filter(p => p.rep === firstName(k) && !shipsOf(p.id).every(isDelivered));
@@ -2011,10 +2286,10 @@ function teamCard() {
   const all = nextActions(), n = (x, word) => `${x} ${word}${x === 1 ? '' : 's'}`;
   return `<div class="detail-card mb-3"><div class="detail-card-header"><h3>The team today</h3><span class="card-note">who the proposed actions fall to</span></div>
     <ul class="action-list">${Object.keys(TEAM_ROLE).map(k => { const mine = all.filter(a => actionOwner(a) === k).length, chats = threads.filter(t => t.assignee === k && t.status !== 'closed').length, orders = openAsRep(k).length;
-      return actionItem(mine ? 'info' : 'muted', `${esc(TEAM[k])} <span class="text-body-secondary fw-normal">· ${TEAM_ROLE[k]}</span>`, [n(mine, 'proposed action'), n(chats, 'open chat'), orders ? `${n(orders, 'open order')} as sales rep` : ''].filter(Boolean).join(' · '), k === ME ? '' : `<button class="btn btn-sm btn-outline-secondary" onclick="act.viewAs('${k}')">View as</button>`); }).join('')}</ul></div>`;
+      return actionItem(mine ? 'info' : 'muted', `${esc(TEAM[k])} <span class="text-body-secondary fw-normal">· ${TEAM_ROLE[k]}${TEAM_NOTE[k] ? ', ' + TEAM_NOTE[k] : ''}</span>`, [n(mine, 'proposed action'), n(chats, 'open chat'), orders ? `${n(orders, 'open order')} as sales rep` : ''].filter(Boolean).join(' · '), k === ME ? '' : `<button class="btn btn-sm btn-outline-secondary" onclick="act.viewAs('${k}')">View as</button>`); }).join('')}</ul></div>`;
 }
 const roleCard = () => TEAM_ROLE[ME] === 'Sales' ? repOrdersCard() : TEAM_ROLE[ME] === 'Operations' ? teamCard() : '';
-const viewAsItems = () => Object.keys(TEAM_ROLE).map(k => `<li><button type="button" class="dropdown-item ${k === ME ? 'active' : ''}" onclick="act.viewAs('${k}')">${esc(TEAM[k])} · ${TEAM_ROLE[k]}</button></li>`).join('');
+const viewAsItems = () => Object.keys(TEAM_ROLE).map(k => `<li><button type="button" class="dropdown-item ${k === ME ? 'active' : ''}" onclick="act.viewAs('${k}')">${esc(TEAM[k])} · ${TEAM_ROLE[k]}${TEAM_NOTE[k] ? `<div class="item-sub">${TEAM_NOTE[k]}</div>` : ''}</button></li>`).join('');
 Object.assign(act, {
   resetData() { resetting = true; try { sessionStorage.removeItem(STATE_KEY); } catch (e) {} location.reload(); },
   viewAs(k) { ME = k; T.todoFilter = TEAM_ROLE[k] === 'Operations' ? 'all' : k; toast(`Viewing as <b>${esc(TEAM[k])}</b>, ${TEAM_ROLE[k].toLowerCase()}.`); if (route === 'today') render(); else go('today'); },
@@ -2023,79 +2298,16 @@ Object.assign(act, {
 function topbar() {
   return `<header class="topbar"><div class="d-flex align-items-center gap-2 minw0"><button class="topbar-icon-btn d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-label="Open navigation"><i class="bi bi-list"></i></button><nav aria-label="breadcrumb"><ol class="breadcrumb">${crumbs().map(c => c[1] ? `<li class="breadcrumb-item"><a href="${href(c[1])}">${esc(c[0])}</a></li>` : `<li class="breadcrumb-item active" aria-current="page">${esc(c[0])}</li>`).join('')}</ol></nav></div>
     <div class="topbar-right"><span class="proto-tag d-none d-lg-inline">prototype · sample data · today = Oct 26, 2026</span>${themeButton()}<button class="topbar-icon-btn" title="Notifications" onclick="act.stub('<b>Prototype.</b> Notifications would open here.')"><i class="bi bi-bell"></i>${nextActions().length ? '<span class="notification-dot"></span>' : ''}</button>
-    <div class="dropdown"><button class="user-menu-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><div class="user-avatar">${initials(TEAM[ME])}</div><span class="user-name d-none d-sm-inline">${esc(TEAM[ME])}</span></button><ul class="dropdown-menu dropdown-menu-end"><li><h6 class="dropdown-header">View as</h6></li>${viewAsItems()}<li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="${href('today')}"><i class="bi bi-person me-2"></i>My profile</a></li><li><a class="dropdown-item" href="${href('settings')}"><i class="bi bi-gear me-2"></i>Constraints</a></li><li><button type="button" class="dropdown-item" onclick="act.resetData()"><i class="bi bi-arrow-counterclockwise me-2"></i>Reset sample data</button></li><li><hr class="dropdown-divider"></li><li><a class="dropdown-item text-danger" href="${href('today')}"><i class="bi bi-box-arrow-right me-2"></i>Sign out</a></li></ul></div></div></header>`;
+    <div class="dropdown"><button class="user-menu-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><div class="user-avatar">${initials(TEAM[ME])}</div><span class="user-name d-none d-sm-inline">${esc(TEAM[ME])}</span></button><ul class="dropdown-menu dropdown-menu-end"><li><h6 class="dropdown-header">View as</h6></li>${viewAsItems()}<li><hr class="dropdown-divider"></li><li><a class="dropdown-item" href="${href('today')}"><i class="bi bi-person me-2"></i>My profile</a></li><li><a class="dropdown-item" href="${href('email')}"><i class="bi bi-envelope-at me-2"></i>Email setup</a></li><li><a class="dropdown-item" href="${href('settings')}"><i class="bi bi-gear me-2"></i>Constraints</a></li><li><button type="button" class="dropdown-item" onclick="act.resetData()"><i class="bi bi-arrow-counterclockwise me-2"></i>Reset sample data</button></li><li><hr class="dropdown-divider"></li><li><a class="dropdown-item text-danger" href="${href('today')}"><i class="bi bi-box-arrow-right me-2"></i>Sign out</a></li></ul></div></div></header>`;
 }
 
-/* ---------- portal chat launcher: the customer's side of the same threads the team works in Chats ---------- */
-const cw = { open:false, view:'home', tid:null, about:'', draft:'' };
-const custThreads = () => threads.filter(t => t.company === portalCustomer);
-const custVisible = t => t.msgs.filter(m => m[0] !== 'system');
-const custUnread = t => { const v = custVisible(t); return t.status !== 'closed' && v.length && v[v.length - 1][0] === 'us' && !t.custSeen; };
-const cwWhen = at => { const [dt, tm] = at.split(' '); return dt === iso(TODAY) ? (tm || 'today') : fmt(dt); };
-const cwWho = (t, m) => m[0] === 'them' ? 'You' : (m[4] && /automatic|reminder/i.test(m[4]) ? 'Surface Edge · automatic' : `${(TEAM[t.assignee] || 'Surface Edge').split(' ')[0]} · Surface Edge`);
-const cwComposer = (id, placeholder, send) => `<div class="cw-foot"><textarea class="form-control" id="${id}" placeholder="${placeholder}" oninput="cw.draft=this.value" onkeydown="if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();${send}}">${esc(cw.draft)}</textarea><div class="d-flex justify-content-between align-items-center gap-2"><span class="cw-note">Your Surface Edge team sees this right away. Usually replies within a few hours.</span><button class="btn btn-primary btn-sm" onclick="${send}"><i class="bi bi-send me-1"></i>Send</button></div></div>`;
-function renderWidget() {
-  const el = document.getElementById('chat-widget'); if (!el) return;
-  if (!isPortal()) { el.innerHTML = ''; return; }
-  const c = cust(portalCustomer); const mine = custThreads(); const live = mine.filter(t => t.status !== 'closed'); const unread = live.filter(custUnread).length;
-  const bubble = `<button class="cw-bubble" type="button" aria-label="${cw.open ? 'Close messages' : 'Message Surface Edge'}" aria-expanded="${cw.open}" onclick="act.cwToggle()"><i class="bi bi-${cw.open ? 'x-lg' : 'chat-dots-fill'}"></i>${!cw.open && unread ? `<span class="cw-count">${unread}</span>` : ''}</button>`;
-  if (!cw.open) { el.innerHTML = bubble; return; }
-  const team = ['RK','MR','MO'].map(i => `<span>${i}</span>`).join('');
-  let head, body, foot = '';
-  if (cw.view === 'thread' && thread(cw.tid)) {
-    const t = thread(cw.tid); t.custSeen = true;
-    head = `<div class="cw-head"><button type="button" onclick="act.cwView('home')" aria-label="Back"><i class="bi bi-chevron-left"></i></button><div class="minw0 flex-grow-1"><h3 class="text-truncate">${esc(t.subject)}</h3><div class="cw-sub">${t.po ? esc(po(t.po).job) + ' · ' : ''}${t.status === 'closed' ? 'Resolved' : t.status === 'open' ? 'With the Surface Edge team' : 'Waiting on you'}</div></div><button type="button" onclick="act.cwToggle()" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>`;
-    body = `<div class="cw-msgs">${custVisible(t).map(m => `<div class="cw-msg ${m[0] === 'them' ? 'mine' : ''}"><div class="cw-who">${esc(cwWho(t, m))} · ${esc(cwWhen(m[1]))}</div><div class="cw-text">${esc(m[2])}</div>${m[3] ? m[3].map(a => `<span class="att"><i class="bi bi-paperclip"></i>${esc(a)}</span>`).join('') : ''}</div>`).join('')}</div>`;
-    foot = cwComposer('cw-reply', t.status === 'closed' ? 'Reply to reopen this conversation…' : 'Reply…', "act.cwReply()");
-  } else if (cw.view === 'new') {
-    const orders = pos.filter(p => p.customer === c.id);
-    head = `<div class="cw-head"><button type="button" onclick="act.cwView('home')" aria-label="Back"><i class="bi bi-chevron-left"></i></button><div class="flex-grow-1"><h3>New message</h3><div class="cw-sub">Goes straight to your Surface Edge team</div></div><button type="button" onclick="act.cwToggle()" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>`;
-    body = `<div class="cw-card p-3"><label class="form-label small text-body-secondary mb-1" for="cw-about">What is this about?</label><select class="form-select form-select-sm" id="cw-about" onchange="cw.about=this.value"><option value="">Something else</option>${orders.map(p => `<option value="${p.id}" ${cw.about === p.id ? 'selected' : ''}>${esc(p.job)} · ${p.id}</option>`).join('')}</select><div class="cw-note mt-2">Picking an order puts your message next to its shipments and dates, so nobody has to ask which job you mean.</div></div>`;
-    foot = cwComposer('cw-new', 'Ask a question, change a date, or send an update…', "act.cwStart()");
-  } else {
-    const done = mine.filter(t => t.status === 'closed');
-    head = `<div class="cw-head"><div class="flex-grow-1"><h3>Hi ${esc(c.contact.split(' ')[0])}</h3><div class="cw-sub">Questions about an order? Message us here instead of email; it reaches the whole team.</div><div class="cw-team">${team}</div></div><button type="button" onclick="act.cwToggle()" aria-label="Close"><i class="bi bi-x-lg"></i></button></div>`;
-    const row = t => { const v = custVisible(t); const last = v[v.length - 1]; return `<button type="button" class="cw-thread" onclick="act.cwOpen('${t.id}')"><div class="minw0 flex-grow-1"><div class="cw-subj">${esc(t.subject)}${custUnread(t) ? '<span class="cw-dot" aria-label="New reply"></span>' : ''}</div><div class="cw-prev">${last ? (last[0] === 'them' ? 'You: ' : '') + esc(last[2].replace(/\s+/g, ' ').slice(0, 80)) : ''}</div></div><div class="cw-when">${last ? esc(cwWhen(last[1])) : ''}</div></button>`; };
-    body = `<div class="cw-card"><button type="button" class="cw-new" onclick="act.cwView('new')"><span class="cw-ico"><i class="bi bi-send"></i></span><span class="flex-grow-1"><b style="font-size:14px">Send us a message</b><div class="cw-note">Usually replies within a few hours</div></span><i class="bi bi-chevron-right text-body-secondary"></i></button></div>
-      <div class="cw-card"><div class="cw-card-title">Open conversations</div>${live.length ? live.map(row).join('') : '<div class="px-3 pb-3 cw-note">No open conversations.</div>'}</div>
-      ${done.length ? `<div class="cw-card"><div class="cw-card-title">Resolved</div>${done.map(row).join('')}</div>` : ''}`;
-  }
-  el.innerHTML = `<div class="cw-panel" role="dialog" aria-label="Messages with Surface Edge">${head}<div class="cw-body">${body}</div>${foot}</div>${bubble}`;
-  const b = el.querySelector('.cw-body'); if (cw.view === 'thread' && b) b.scrollTop = b.scrollHeight;
-}
 const nowStamp = () => `${iso(TODAY)} ${new Date().toTimeString().slice(0, 5)}`;
-Object.assign(act, {
-  cwToggle() { cw.open = !cw.open; if (cw.open) cw.view = 'home'; renderWidget(); },
-  cwView(v) { cw.view = v; if (v !== 'new') cw.about = ''; renderWidget(); setTimeout(() => document.getElementById(v === 'new' ? 'cw-new' : 'x')?.focus(), 0); },
-  cwOpen(tid) { cw.view = 'thread'; cw.tid = tid; cw.draft = ''; renderWidget(); },
-  cwAbout(poId) { cw.open = true; cw.view = 'new'; cw.about = poId; cw.draft = ''; renderWidget(); setTimeout(() => document.getElementById('cw-new')?.focus(), 0); },
-  cwReply() {
-    const t = thread(cw.tid); const body = (document.getElementById('cw-reply')?.value || '').trim(); if (!body) return;
-    t.msgs.push(['them', nowStamp(), body]); t.status = 'open'; t.unread = true; t.custSeen = true; t.draftDismissed = true; cw.draft = '';
-    if (t.po) po(t.po).activity.push([iso(TODAY), `${cust(portalCustomer).contact} replied in the portal chat: "${body.slice(0, 80)}${body.length > 80 ? '…' : ''}"`]);
-    toast('<b>Sent.</b> Your Surface Edge team has it.'); render();
-  },
-  cwStart() {
-    const body = (document.getElementById('cw-new')?.value || '').trim(); if (!body) { document.getElementById('cw-new')?.focus(); return; }
-    const c = cust(portalCustomer); const pc = contactsOf(c.id).find(x => x.primary); const about = cw.about ? po(cw.about) : null;
-    const id = 'T' + (Math.max(...threads.map(t => Number(t.id.slice(1)))) + 1);
-    const subject = about ? `${about.job}: ${body.split(/[.?!\n]/)[0].slice(0, 60)}` : body.split(/[.?!\n]/)[0].slice(0, 70);
-    threads.unshift({ id, subject, company: c.id, contact: pc ? pc.id : null, assignee: 'marlene', status: 'open', po: about ? about.id : null, unread: true, custSeen: true,
-      msgs: [['them', nowStamp(), body], ['system', nowStamp(), `Started in the customer portal by ${c.contact}${about ? `, about ${about.job}` : ''}. Assigned to ${TEAM.marlene} (customer service).`]] });
-    if (about) about.activity.push([iso(TODAY), `${c.contact} started a portal chat: "${body.slice(0, 80)}${body.length > 80 ? '…' : ''}"`]);
-    cw.view = 'thread'; cw.tid = id; cw.draft = ''; cw.about = '';
-    toast('<b>Message sent.</b> It is in the team’s Chats now, not an inbox.'); render();
-  },
-});
-// Seed: TCC has an unread automatic reply on Sugarloaf, so the bubble shows a count.
-threads.forEach(t => { t.custSeen = !(t.id === 'T1' || t.id === 'T2'); });
 
 function renderMain() {
   const main = document.getElementById('main');
   if (isPortal()) {
     const m = route.match(/^portal-po-(\d+)$/);
     main.innerHTML = m ? viewPortalPO('PO-' + m[1]) : viewPortal();
-    renderWidget();
     return;
   }
   let body;
@@ -2119,9 +2331,9 @@ function renderMain() {
   else if (route.startsWith('contact-')) { const r = parseShow('contact-', contact, CONTACT_SHOW_TABS); body = viewContact(r.id, r.tab); }
   else if (route === 'forecast') body = viewVendor('daizhin', 'forecast');
   else if (route === 'settings') body = viewSettings();
+  else if (route === 'email') body = viewEmail();
   else body = viewToday();
   main.innerHTML = topbar() + `<div class="page-content">${body}</div>`;
-  renderWidget();
   markClipped();
 }
 /* Close the phone menu when the window widens past phone width. Bootstrap does this only for a menu that stops being position:fixed, and this sidebar stays fixed on desktop, so its backdrop would stay over the page. */
@@ -2145,7 +2357,7 @@ function render() {
   renderMain();
   if (route !== lastRoute) window.scrollTo(0, 0);
   lastRoute = route;
-  document.title = `${isPortal() ? 'Customer portal' : crumbs().slice(-1)[0][0]} · Surface Edge Order Desk`;
+  document.title = `${isPortal() ? 'Customer portal' : crumbs().slice(-1)[0][0]} · ${HUB.name}`;
   saveState();
 }
 
